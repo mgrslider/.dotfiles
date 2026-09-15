@@ -17,6 +17,7 @@ TMUX_DIRS_L1=(
     "$HOME"
     "$HOME/.ssh"
     "$HOME/.dotfiles"
+    "$HOME/OneDrive/Dokumenty/notes"   # Notatki
 )
 
 # L2 — bezpośrednie podfoldery (głębokość 1)

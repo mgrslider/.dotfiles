@@ -2,3 +2,9 @@ nvim/.config/nvim/nvim-pack-lock.json
 *.tar.gz.gpg
 *.tar.gpg
 vpn.list
+
+# secrets — nie trzymaj kluczy/API w repo; użyj export-config.sh
+*_API_KEY
+*_TOKEN
+.secrets
+.zshrc.local

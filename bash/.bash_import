@@ -10,4 +10,4 @@ export DIARY_PATH=/work/notes/my-diary
 export DIARY_INTERVAL=10
 export TERMINAL=ghostty
 
-export PATH=$PATH:~/.local/bin:$ANDROID_HOME/platform-tools:$KOTLIN_HOME/bin:$ANDROID_HOME/build-tools
+export PATH=$PATH:~/.local/bin:$ANDROID_HOME/platform-tools:$KOTLIN_HOME/bin:$ANDROID_HOME/build-tools:/opt/cuda/bin:$PATH

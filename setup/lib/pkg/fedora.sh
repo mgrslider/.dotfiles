@@ -3,7 +3,7 @@
 
 declare -gA PKG_MAP=(
     [build-tools]=@development-tools
-    [gnome]=@gnome-desktop-environment
+    [gnome]=@gnome-desktop    # Fedora 45: grupa "GNOME" ma id 'gnome-desktop'
     [i3-wm]=i3
     [xorg-init]=xorg-x11-xinit
     [xorg-server]=xorg-x11-server-Xorg

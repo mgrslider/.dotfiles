@@ -12,6 +12,8 @@ set -euo pipefail
 #   ./setup/test-vm.sh clean <dystrybucja>                # usuń dysk VM (reset)
 #   ./setup/test-vm.sh list                               # stan obrazów i dysków
 #
+# Logowanie w VM: user 'test', hasło 'test123' (i klucz SSH).
+#
 # Zmienne: MEM (domyślnie 4G), SMP (2), QEMU_DISPLAY (gtk|none — NIE używamy nazwy
 # DISPLAY, bo to specjalna zmienna środowiskowa X11), FEDORA_URL (nadpisz wersję
 # Fedory), VM_DIR (katalog roboczy, domyślnie ~/.cache/dotfiles-vm), QEMU_EXTRA
@@ -97,9 +99,17 @@ users:
   - name: test
     sudo: ALL=(ALL) NOPASSWD:ALL
     shell: /bin/bash
-    lock_passwd: true
+    lock_passwd: false
     ssh_authorized_keys:
       - $pub
+# hasło do logowania na konsoli (tty) — potrzebne do testu profilu i3 (login + startx)
+# maszyna testowa lokalna w QEMU, więc proste hasło jest OK
+chpasswd:
+  expire: false
+  users:
+    - name: test
+      password: test123
+      type: text
 mounts:
   # katalog dotfiles z hosta — testujesz dokładnie lokalny kod
   - ["hostshare", "/mnt/host", "9p", "trans=virtio,version=9p2000.L,rw", "0", "0"]

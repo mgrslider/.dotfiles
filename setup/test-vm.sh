@@ -12,7 +12,8 @@ set -euo pipefail
 #   ./setup/test-vm.sh list                               # stan obrazów i dysków
 #
 # Zmienne: MEM (domyślnie 4G), SMP (2), DISPLAY (gtk|none), FEDORA_URL (nadpisz
-# wersję Fedory), VM_DIR (katalog roboczy, domyślnie ~/.cache/dotfiles-vm).
+# wersję Fedory), VM_DIR (katalog roboczy, domyślnie ~/.cache/dotfiles-vm),
+# QEMU_EXTRA (dodatkowe flagi qemu, np. GL: QEMU_EXTRA='-device virtio-vga-gl -display gtk,gl=on').
 #
 # W VM katalog dotfiles jest podmontowany przez 9p pod /mnt/host — testujesz
 # DOKŁADNIE ten kod, który masz lokalnie, bez klonowania z GitHuba.
@@ -143,7 +144,7 @@ cmd_up() {
         -drive file="$(seed_path "$distro")",if=virtio,format=raw \
         -nic user,hostfwd=tcp::$(ssh_port "$distro")-:22 \
         -virtfs local,path="$DOTFILES_DIR",mount_tag=hostshare,security_model=none,multidevs=remap \
-        $display_flag
+        $display_flag ${QEMU_EXTRA:-}
 }
 
 cmd_ssh() {

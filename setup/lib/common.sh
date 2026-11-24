@@ -2,9 +2,18 @@
 # Wspólne funkcje pomocnicze instalatora dotfiles.
 # Detekcja dystrybucji, menedżera pakietów, LUKS i menedżera wyświetlania.
 
+DRY_RUN="${DRY_RUN:-false}"
+
 log()  { echo "==> $*"; }
 warn() { echo "[!] $*" >&2; }
 die()  { warn "$*"; exit 1; }
+
+# Tryb dry-run: nadpisuje sudo tak, by zamiast wykonywać — wypisywać komendy.
+# (funkcja musi być zdefiniowana w tym samym procesie co wywołujące skrypty)
+dry_run_init() {
+    sudo() { echo "[dry-run] sudo $*"; }
+    log "TRYB DRY-RUN — nic nie jest wykonywane na pewno"
+}
 
 # --- Detekcja dystrybucji ---------------------------------------------------
 
@@ -153,8 +162,12 @@ pkg_install() {
     for p in "$@"; do
         mapped="${PKG_MAP[$p]:-$p}"
         if declare -f "install_special_${p}" >/dev/null 2>&1; then
-            log "Instaluję (specjalnie): $p"
-            "install_special_${p}" || warn "Nie udało się: $p"
+            if $DRY_RUN; then
+                echo "[dry-run] instalacja specjalna: $p"
+            else
+                log "Instaluję (specjalnie): $p"
+                "install_special_${p}" || warn "Nie udało się: $p"
+            fi
             canonicals+=" $p"
             continue
         fi

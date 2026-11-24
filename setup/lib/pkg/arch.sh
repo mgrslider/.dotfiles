@@ -3,7 +3,8 @@
 
 # Mapa: nazwa kanoniczna -> nazwa pakietu w pacmanie
 # (brak wpisu = nazwa identyczna; wartości ze spacją rozbijane są na kilka pakietów)
-declare -A PKG_MAP=(
+# -g: declare wewnątrz funkcji (source z load_distro_lib) tworzy lokalne — mapa ma być globalna
+declare -gA PKG_MAP=(
     [build-tools]=base-devel
     [i3-wm]=i3-wm
     [xorg-init]=xorg-xinit

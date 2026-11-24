@@ -1,7 +1,7 @@
 #!/bin/bash
 # Debian (wersje >= bookworm)
 
-declare -A PKG_MAP=(
+declare -gA PKG_MAP=(
     [build-tools]=build-essential
     [i3-wm]=i3
     [xorg-init]=xinit

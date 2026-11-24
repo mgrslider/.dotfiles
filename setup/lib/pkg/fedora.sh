@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fedora
 
-declare -A PKG_MAP=(
+declare -gA PKG_MAP=(
     [build-tools]=@development-tools
     [i3-wm]=i3
     [xorg-init]=xorg-x11-xinit

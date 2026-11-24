@@ -78,6 +78,29 @@ else
   echo "  -> thunderbird: pomijam (brak w archiwum)"
 fi
 
+# Firefox (opcjonalnie) — hasła, zakładki i rozszerzenia siedzą w profilu,
+# więc po przywróceniu nie trzeba nic konfigurować ani logować się ponownie.
+if [ -d "$RESTORE_DIR/firefox" ] || [ -d "$RESTORE_DIR/firefox-snap" ]; then
+  if pgrep -x firefox >/dev/null 2>&1 || pgrep -x firefox-esr >/dev/null 2>&1; then
+    echo "BŁĄD: Firefox jest uruchomiony — zamknij go i uruchom import ponownie (inaczej profil może się uszkodzić)"
+    exit 1
+  fi
+fi
+if [ -d "$RESTORE_DIR/firefox" ]; then
+  copy_item "$RESTORE_DIR/firefox" ~/.mozilla "firefox (~/.mozilla)"
+else
+  echo "  -> firefox: pomijam (brak w archiwum)"
+fi
+if [ -d "$RESTORE_DIR/firefox-snap" ]; then
+  # profil wyeksportowany z snapa (ubuntu) — wracamy na jego miejsce
+  mkdir -p ~/snap/firefox/common
+  copy_item "$RESTORE_DIR/firefox-snap" ~/snap/firefox/common/.mozilla "firefox (snap)"
+elif [ -d "$RESTORE_DIR/firefox" ] && snap list firefox >/dev/null 2>&1; then
+  # tu firefox jest snapem, który NIE widzi ~/.mozilla — duplikujemy profil do snapa
+  mkdir -p ~/snap/firefox/common
+  copy_item "$RESTORE_DIR/firefox" ~/snap/firefox/common/.mozilla "firefox (kopia do snapa)"
+fi
+
 # git-credentials (opcjonalnie)
 if [ -f "$RESTORE_DIR/my-git-credentials" ]; then
   cp "$RESTORE_DIR/my-git-credentials" ~/.my-git-credentials

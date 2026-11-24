@@ -6,7 +6,8 @@ set -euo pipefail
 # zaczyna od czystej maszyny, bazowy obraz nigdy się nie zmienia.
 #
 # Użycie:
-#   ./setup/test-vm.sh up <arch|fedora|debian|ubuntu>     # świeża VM (okno qemu)
+#   ./setup/test-vm.sh up <arch|fedora|debian|ubuntu>     # świeża VM (nowy dysk + okno qemu)
+#   ./setup/test-vm.sh start <dystrybucja>                # qemu na ISTNIEJĄCYM dysku (podgląd bez resetu)
 #   ./setup/test-vm.sh ssh <dystrybucja>                  # ssh do działającej VM
 #   ./setup/test-vm.sh clean <dystrybucja>                # usuń dysk VM (reset)
 #   ./setup/test-vm.sh list                               # stan obrazów i dysków
@@ -123,21 +124,16 @@ local-hostname: dotfiles-$distro" > "$VM_DIR/meta-data"
 
 # --- Komendy -------------------------------------------------------------------
 
-cmd_up() {
-    local distro="${1:-}"
-    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 up <arch|fedora|debian|ubuntu>"
-    mkdir -p "$VM_DIR"
-
-    make_disk "$distro"
-    make_seed "$distro"
-
-    local display_flag="-display $DISPLAY"
+# Uruchom qemu z oknem (gtk) — wspólne dla up i start
+launch_qemu() {
+    local distro=$1 display_flag="-display $DISPLAY"
     [ "$DISPLAY" = "none" ] && display_flag=""
 
     echo "==> Start VM: $distro (ssh: port $(ssh_port "$distro"), user: test)"
     echo "    w VM: dotfiles pod /mnt/host, np.:"
     echo "      /mnt/host/system-setup.sh --profile i3 --dry-run"
     echo "    (gotowość ssh trwa ~30-60 s; klucz: $VM_DIR/test_key)"
+    # shellcheck disable=SC2086
     exec qemu-system-x86_64 -enable-kvm \
         -m "$MEM" -smp "$SMP" \
         -drive file="$(disk_path "$distro")",if=virtio \
@@ -145,6 +141,31 @@ cmd_up() {
         -nic user,hostfwd=tcp::$(ssh_port "$distro")-:22 \
         -virtfs local,path="$DOTFILES_DIR",mount_tag=hostshare,security_model=none,multidevs=remap \
         $display_flag ${QEMU_EXTRA:-}
+}
+
+# świeża maszyna: nowy dysk (backing file) + seed + qemu z oknem
+cmd_up() {
+    local distro="${1:-}"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 up <arch|fedora|debian|ubuntu>"
+    mkdir -p "$VM_DIR"
+
+    make_disk "$distro"
+    make_seed "$distro"
+    launch_qemu "$distro"
+}
+
+# kontynuacja: qemu na istniejącym dysku, bez utraty stanu (np. po reboocie VM)
+cmd_start() {
+    local distro="${1:-}"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 start <arch|fedora|debian|ubuntu>"
+    mkdir -p "$VM_DIR"
+
+    if [ ! -f "$(disk_path "$distro")" ]; then
+        echo "==> Brak dysku dla '$distro' — tworzę świeży (jak 'up')"
+        make_disk "$distro"
+        make_seed "$distro"
+    fi
+    launch_qemu "$distro"
 }
 
 cmd_ssh() {
@@ -174,8 +195,9 @@ cmd_list() {
 
 case "${1:-}" in
     up)    shift; cmd_up "$@" ;;
+    start) shift; cmd_start "$@" ;;
     ssh)   shift; cmd_ssh "$@" ;;
     clean) shift; cmd_clean "$@" ;;
     list)  cmd_list ;;
-    *)     sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *)     sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

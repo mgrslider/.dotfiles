@@ -11,7 +11,9 @@ if [ -z "$FILE" ]; then
   exit 1
 fi
 
-if ! command -v pv &>/dev/null || ! command -v gpg &>/dev/null || ! command -v tar &>/dev/null; then
+# zależności — dociągamy każdą brakującą osobno (pv/gpg/tar mogą już być,
+# ale acl z setfacl często nie)
+if ! command -v pv &>/dev/null || ! command -v gpg &>/dev/null || ! command -v tar &>/dev/null || ! command -v setfacl &>/dev/null; then
   if command -v dnf &>/dev/null; then
     sudo dnf install -y pv gnupg2 tar acl
   elif command -v apt &>/dev/null; then
@@ -22,7 +24,6 @@ if ! command -v pv &>/dev/null || ! command -v gpg &>/dev/null || ! command -v t
     echo "Nieznany menedżer pakietów"; exit 1
   fi
 fi
-# setfacl (używany niżej dla /etc/openvpn) — wymagany pakiet acl
 if ! command -v setfacl &>/dev/null; then
   echo "[!] Brak setfacl — sekcje ACL zostaną pominięte (zainstaluj pakiet acl)"
 fi

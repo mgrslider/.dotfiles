@@ -6,13 +6,20 @@ set -euo pipefail
 # zaczyna od czystej maszyny, bazowy obraz nigdy się nie zmienia.
 #
 # Użycie:
-#   ./setup/test-vm.sh up <arch|fedora|debian|ubuntu>     # świeża VM (nowy dysk + okno qemu)
+#   ./setup/test-vm.sh up <arch|fedora|debian|ubuntu>     # świeża VM (nowy dysk) + okno qemu
 #   ./setup/test-vm.sh start <dystrybucja>                # qemu na ISTNIEJĄCYM dysku (podgląd bez resetu)
 #   ./setup/test-vm.sh ssh <dystrybucja>                  # ssh do działającej VM
+#   ./setup/test-vm.sh view <dystrybucja>                 # okno z obrazem VM (VNC) — po BACKGROUND=1
+#   ./setup/test-vm.sh stop <dystrybucja>                 # wyłącz VM w tle
 #   ./setup/test-vm.sh clean <dystrybucja>                # usuń dysk VM (reset)
 #   ./setup/test-vm.sh list                               # stan obrazów i dysków
 #
 # Logowanie w VM: user 'test', hasło 'test123' (i klucz SSH).
+#
+# WAŻNE: domyślnie qemu działa na pierwszym planie — ZAMKNIĘCIE OKNA = wyłączenie
+# VM. Żeby VM żyła sobie sama w tle (i okno można było zamykać):
+#   BACKGROUND=1 ./setup/test-vm.sh up fedora
+# a obraz podglądasz później przez: ./setup/test-vm.sh view fedora
 #
 # Zmienne: MEM (domyślnie 4G), SMP (2), QEMU_DISPLAY (gtk|none — NIE używamy nazwy
 # DISPLAY, bo to specjalna zmienna środowiskowa X11), FEDORA_URL (nadpisz wersję
@@ -28,6 +35,7 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MEM="${MEM:-4G}"
 SMP="${SMP:-2}"
 QEMU_DISPLAY="${QEMU_DISPLAY:-gtk}"   # nie DISPLAY — to zmienna X11 hosta (:0)!
+BACKGROUND="${BACKGROUND:-false}"     # true = qemu w tle (-daemonize + VNC), okno można zamykać
 SSH_PORT_BASE=2222    # arch=22221 fedora=22222 debian=22223 ubuntu=22224
 
 declare -A IMAGE_URL=(
@@ -41,6 +49,9 @@ declare -A PORT_OFFSET=( [arch]=1 [fedora]=2 [debian]=3 [ubuntu]=4 )
 
 die() { echo "[!] $*" >&2; exit 1; }
 ssh_port() { echo "$((SSH_PORT_BASE * 10 + ${PORT_OFFSET[$1]}))"; }
+# numer ekranu VNC (port = 5900 + numer); VM w tle wystawia VNC na localhost
+vnc_display() { echo "$((50 + ${PORT_OFFSET[$1]}))"; }
+vnc_port() { echo "$((5900 + $(vnc_display "$1")))"; }
 
 # --- Obrazy -------------------------------------------------------------------
 
@@ -135,15 +146,26 @@ local-hostname: dotfiles-$distro" > "$VM_DIR/meta-data"
 
 # --- Komendy -------------------------------------------------------------------
 
-# Uruchom qemu z oknem (gtk) — wspólne dla up i start
+# Uruchom qemu — pierwszoplanowo z oknem lub w tle z VNC (BACKGROUND=1)
 launch_qemu() {
-    local distro=$1 display_flag="-display $QEMU_DISPLAY"
-    [ "$QEMU_DISPLAY" = "none" ] && display_flag=""
+    local distro=$1 qemu_flags=""
 
-    echo "==> Start VM: $distro (ssh: port $(ssh_port "$distro"), user: test)"
-    echo "    w VM: dotfiles pod /mnt/host, np.:"
-    echo "      /mnt/host/system-setup.sh --profile i3 --dry-run"
-    echo "    (gotowość ssh trwa ~30-60 s; klucz: $VM_DIR/test_key)"
+    if $BACKGROUND; then
+        # tło: bez okna, obraz dostępny przez VNC na localhost; VM przeżywa zamknięcie terminala
+        qemu_flags="-daemonize -display none -vnc 127.0.0.1:$(vnc_display "$distro")"
+        echo "==> Start VM: $distro (W TLE — okno można zamykać)"
+        echo "    ssh:   ./setup/test-vm.sh ssh $distro        (gotowość ~30-60 s)"
+        echo "    obraz: ./setup/test-vm.sh view $distro       (VNC 127.0.0.1:$(vnc_port "$distro"))"
+        echo "    stop:  ./setup/test-vm.sh stop $distro"
+    else
+        [ "$QEMU_DISPLAY" != "none" ] && qemu_flags="-display $QEMU_DISPLAY"
+        echo "==> Start VM: $distro (ssh: port $(ssh_port "$distro"), user: test)"
+        echo "    UWAGA: zamknięcie tego okna = wyłączenie VM. Do pracy w tle: BACKGROUND=1"
+        echo "    w VM: dotfiles pod /mnt/host, np.:"
+        echo "      /mnt/host/system-setup.sh --profile i3 --dry-run"
+        echo "    (gotowość ssh trwa ~30-60 s; klucz: $VM_DIR/test_key)"
+    fi
+
     # shellcheck disable=SC2086
     exec qemu-system-x86_64 -enable-kvm \
         -m "$MEM" -smp "$SMP" \
@@ -151,7 +173,7 @@ launch_qemu() {
         -drive file="$(seed_path "$distro")",if=virtio,format=raw \
         -nic user,hostfwd=tcp::$(ssh_port "$distro")-:22 \
         -virtfs local,path="$DOTFILES_DIR",mount_tag=hostshare,security_model=none,multidevs=remap \
-        $display_flag ${QEMU_EXTRA:-}
+        ${QEMU_EXTRA:-} $qemu_flags
 }
 
 # świeża maszyna: nowy dysk (backing file) + seed + qemu z oknem
@@ -181,9 +203,12 @@ cmd_start() {
 
 cmd_ssh() {
     local distro="${1:-}"
-    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 ssh <arch|fedora|debian|ubuntu>"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 ssh <arch|fedora|debian|ubuntu> [komenda]"
+    shift
+    # dodatkowe argumenty = komenda do wykonania w VM, np.:
+    #   ./setup/test-vm.sh ssh fedora 'echo test:test123 | sudo chpasswd'
     exec ssh -i "$VM_DIR/test_key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-        -p "$(ssh_port "$distro")" test@localhost
+        -p "$(ssh_port "$distro")" test@localhost "$@"
 }
 
 cmd_clean() {
@@ -191,6 +216,38 @@ cmd_clean() {
     [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 clean <arch|fedora|debian|ubuntu>"
     rm -f "$(disk_path "$distro")"
     echo "==> Wyczyszczono: $distro (obraz bazowy został — 'up' da czystą VM)"
+}
+
+# okno z obrazem działającej VM (VNC na localhost) — po BACKGROUND=1
+cmd_view() {
+    local distro="${1:-}"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 view <arch|fedora|debian|ubuntu>"
+    local port=$(vnc_port "$distro")
+    if ! ssh -i "$VM_DIR/test_key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o ConnectTimeout=3 -p "$(ssh_port "$distro")" test@localhost true 2>/dev/null; then
+        die "VM '$distro' nie odpowiada na ssh — czy działa? ( BACKGROUND=1 ./setup/test-vm.sh up $distro )"
+    fi
+    if command -v vncviewer >/dev/null 2>&1; then
+        exec vncviewer "127.0.0.1:$port"
+    elif command -v gvncviewer >/dev/null 2>&1; then
+        exec gvncviewer "127.0.0.1::$port" 2>/dev/null
+    elif command -v xtigervncviewer >/dev/null 2>&1; then
+        exec xtigervncviewer "127.0.0.1:$port"
+    else
+        die "Brak klienta VNC (zainstaluj tigervnc: pacman -S tigervnc) albo odpal 'up' bez BACKGROUND=1"
+    fi
+}
+
+# wyłącz VM działającą w tle
+cmd_stop() {
+    local distro="${1:-}"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 stop <arch|fedora|debian|ubuntu>"
+    local pids
+    pids=$(pgrep -f "qemu-system.*$(basename "$(disk_path "$distro")")" || true)
+    [ -z "$pids" ] && { echo "==> VM '$distro' nie działa"; return 0; }
+    # elegancko: ACPI shutdown przez monitor QEMU (SIGTERM robi sanetyczny shutdown maszyny)
+    pkill -TERM -f "qemu-system.*$(basename "$(disk_path "$distro")")"
+    echo "==> Wysłano ACPI shutdown do '$distro'"
 }
 
 cmd_list() {
@@ -208,7 +265,9 @@ case "${1:-}" in
     up)    shift; cmd_up "$@" ;;
     start) shift; cmd_start "$@" ;;
     ssh)   shift; cmd_ssh "$@" ;;
+    view)  shift; cmd_view "$@" ;;
+    stop)  shift; cmd_stop "$@" ;;
     clean) shift; cmd_clean "$@" ;;
     list)  cmd_list ;;
-    *)     sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *)     sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

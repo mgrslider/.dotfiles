@@ -16,10 +16,10 @@ set -euo pipefail
 #
 # Logowanie w VM: user 'test', hasło 'test123' (i klucz SSH).
 #
-# WAŻNE: domyślnie qemu działa na pierwszym planie — ZAMKNIĘCIE OKNA = wyłączenie
-# VM. Żeby VM żyła sobie sama w tle (i okno można było zamykać):
-#   BACKGROUND=1 ./setup/test-vm.sh up fedora
-# a obraz podglądasz później przez: ./setup/test-vm.sh view fedora
+# WAŻNE: domyślnie qemu działa W TLE (-daemonize + VNC) — VM przeżywa zamknięcie
+# terminala, obraz podglądasz przez 'view'. Tryb pierwszoplanowy z oknem gtk:
+#   BACKGROUND=0 ./setup/test-vm.sh up fedora
+# (zamknięcie tego okna = wyłączenie VM)
 #
 # Zmienne: MEM (domyślnie 4G), SMP (2), QEMU_DISPLAY (gtk|none — NIE używamy nazwy
 # DISPLAY, bo to specjalna zmienna środowiskowa X11), FEDORA_URL (nadpisz wersję
@@ -35,7 +35,9 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MEM="${MEM:-4G}"
 SMP="${SMP:-2}"
 QEMU_DISPLAY="${QEMU_DISPLAY:-gtk}"   # nie DISPLAY — to zmienna X11 hosta (:0)!
-BACKGROUND="${BACKGROUND:-false}"     # true = qemu w tle (-daemonize + VNC), okno można zamykać
+# true = qemu w tle (-daemonize + VNC, okno można zamykać) — to DOMYŚLNY tryb;
+# tryb pierwszoplanowy z oknem gtk: BACKGROUND=0
+BACKGROUND="${BACKGROUND:-true}"
 SSH_PORT_BASE=2222    # arch=22221 fedora=22222 debian=22223 ubuntu=22224
 
 declare -A IMAGE_URL=(
@@ -160,7 +162,7 @@ launch_qemu() {
     else
         [ "$QEMU_DISPLAY" != "none" ] && qemu_flags="-display $QEMU_DISPLAY"
         echo "==> Start VM: $distro (ssh: port $(ssh_port "$distro"), user: test)"
-        echo "    UWAGA: zamknięcie tego okna = wyłączenie VM. Do pracy w tle: BACKGROUND=1"
+        echo "    UWAGA: zamknięcie tego okna = wyłączenie VM (tło jest domyślne: BACKGROUND=1)"
         echo "    w VM: dotfiles pod /mnt/host, np.:"
         echo "      /mnt/host/system-setup.sh --profile i3 --dry-run"
         echo "    (gotowość ssh trwa ~30-60 s; klucz: $VM_DIR/test_key)"
@@ -225,7 +227,7 @@ cmd_view() {
     local port=$(vnc_port "$distro")
     if ! ssh -i "$VM_DIR/test_key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=3 -p "$(ssh_port "$distro")" test@localhost true 2>/dev/null; then
-        die "VM '$distro' nie odpowiada na ssh — czy działa? ( BACKGROUND=1 ./setup/test-vm.sh up $distro )"
+        die "VM '$distro' nie odpowiada na ssh — czy działa? ( ./setup/test-vm.sh start $distro )"
     fi
     if command -v vncviewer >/dev/null 2>&1; then
         exec vncviewer "127.0.0.1:$port"

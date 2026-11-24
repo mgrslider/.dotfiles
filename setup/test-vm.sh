@@ -233,11 +233,11 @@ cmd_view() {
         die "VM '$distro' nie odpowiada na ssh — czy działa? ( ./setup/test-vm.sh start $distro )"
     fi
     if command -v vncviewer >/dev/null 2>&1; then
-        exec vncviewer "127.0.0.1:$port"
+        exec vncviewer "127.0.0.1::$port"        # '::' = port (':N' byłoby numerem ekranu!)
     elif command -v gvncviewer >/dev/null 2>&1; then
         exec gvncviewer "127.0.0.1::$port" 2>/dev/null
     elif command -v xtigervncviewer >/dev/null 2>&1; then
-        exec xtigervncviewer "127.0.0.1:$port"
+        exec xtigervncviewer "127.0.0.1::$port"
     else
         die "Brak klienta VNC (zainstaluj tigervnc: pacman -S tigervnc) albo odpal 'up' bez BACKGROUND=1"
     fi

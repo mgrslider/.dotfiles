@@ -84,20 +84,28 @@ fi
 
 copy_item ~/.thunderbird "$BACKUP_DIR/thunderbird" "thunderbird"
 
-# Firefox — pełny profil (hasła logins.json+key4.db, zakładki, rozszerzenia, prefs).
-# Ostrzeż: uruchomiony Firefox może trzymać blokady sqlite.
+# Firefox — profil (hasła logins.json+key4.db, zakładki, rozszerzenia).
+# Firefox od 147+ trzyma profil w nowym układzie XDG (~/.config/mozilla),
+# starsze w ~/.mozilla, snap w ~/snap/firefox/common/...
 if pgrep -x firefox >/dev/null 2>&1 || pgrep -x firefox-esr >/dev/null 2>&1; then
     echo "[!] Firefox jest uruchomiony — zamknij go przed eksportem (Ctrl+C, powtórz)"
 fi
+ff_any=false
+if [ -d ~/.config/mozilla ]; then
+    copy_item ~/.config/mozilla "$BACKUP_DIR/firefox-xdg" "firefox (XDG ~/.config/mozilla)"
+    ff_any=true
+fi
 if [ -d ~/.mozilla ]; then
-    copy_item ~/.mozilla "$BACKUP_DIR/firefox" "firefox (~/.mozilla)"
-else
-    echo "  -> firefox: pomijam (brak ~/.mozilla)"
+    copy_item ~/.mozilla "$BACKUP_DIR/firefox-legacy" "firefox (legacy ~/.mozilla)"
+    ff_any=true
 fi
-# Firefox jako snap (ubuntu) trzyma profil w ~/snap/firefox/common/.mozilla
+if [ -d ~/snap/firefox/common/.config/mozilla ]; then
+    copy_item ~/snap/firefox/common/.config/mozilla "$BACKUP_DIR/firefox-snap-xdg" "firefox (snap XDG)"
+fi
 if [ -d ~/snap/firefox/common/.mozilla ]; then
-    copy_item ~/snap/firefox/common/.mozilla "$BACKUP_DIR/firefox-snap" "firefox (snap)"
+    copy_item ~/snap/firefox/common/.mozilla "$BACKUP_DIR/firefox-snap-legacy" "firefox (snap legacy)"
 fi
+$ff_any || echo "  -> firefox: pomijam (brak profilu w żadnym znanym miejscu)"
 
 # Pakowanie + szyfrowanie (AES-256)
 read -s -p "Podaj hasło do archiwum: " PASS; echo

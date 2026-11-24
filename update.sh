@@ -37,13 +37,14 @@ for folder in $STOW_FOLDERS; do
     # profilu (np. i3 -> gnome) zostają resztki poprzedniego środowiska.
     if [ -n "$PROFILE" ]; then
         case "$folder" in
-            i3)       [ "$PROFILE" = "i3" ]      || { stow -D "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (profil=$PROFILE)"; continue; } ;;
-            de-gnome) [ "$PROFILE" = "gnome" ]   || { stow -D "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (profil=$PROFILE)"; continue; } ;;
+            i3)       [ "$PROFILE" = "i3" ]      || { stow -D -t "$HOME" "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (profil=$PROFILE)"; continue; } ;;
+            de-gnome) [ "$PROFILE" = "gnome" ]   || { stow -D -t "$HOME" "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (profil=$PROFILE)"; continue; } ;;
             backup)   component_selected backup || { stow -D "$folder" 2>/dev/null || true; systemctl --user disable --now onedrive.timer 2>/dev/null || true; echo "Pomijam + czyszczę linki i timer: backup (nie wybrany)"; continue; } ;;
         esac
     fi
-    # znajdź kolidujące pliki (symulacja)
-    conflicts="$(stow --simulate "$folder" 2>&1 \
+    # znajdź kolidujące pliki (symulacja) — cel jawny: $HOME (skrypt może być
+    # odpalany też z udostępnienia 9p, wtedy katalog nadrzędny to /mnt)
+    conflicts="$(stow --simulate -t "$HOME" "$folder" 2>&1 \
         | grep 'existing target' \
         | sed 's/.*existing target //' | sed 's/ since.*//')"
 
@@ -59,8 +60,8 @@ for folder in $STOW_FOLDERS; do
         mv "$src" "$BACKUP_DIR/$target"
     done <<< "$conflicts"
 
-    stow -D "$folder" 2>/dev/null || true            # reset istniejących linków
-    stow "$folder"
+    stow -D -t "$HOME" "$folder" 2>/dev/null || true    # reset istniejących linków
+    stow -t "$HOME" "$folder"
     echo "Stowed: $folder"
 
     # komponent backup: po stow włącz timer OneDrive

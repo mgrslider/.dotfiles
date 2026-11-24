@@ -12,9 +12,10 @@ set -euo pipefail
 #   ./setup/test-vm.sh clean <dystrybucja>                # usuń dysk VM (reset)
 #   ./setup/test-vm.sh list                               # stan obrazów i dysków
 #
-# Zmienne: MEM (domyślnie 4G), SMP (2), DISPLAY (gtk|none), FEDORA_URL (nadpisz
-# wersję Fedory), VM_DIR (katalog roboczy, domyślnie ~/.cache/dotfiles-vm),
-# QEMU_EXTRA (dodatkowe flagi qemu, np. GL: QEMU_EXTRA='-device virtio-vga-gl -display gtk,gl=on').
+# Zmienne: MEM (domyślnie 4G), SMP (2), QEMU_DISPLAY (gtk|none — NIE używamy nazwy
+# DISPLAY, bo to specjalna zmienna środowiskowa X11), FEDORA_URL (nadpisz wersję
+# Fedory), VM_DIR (katalog roboczy, domyślnie ~/.cache/dotfiles-vm), QEMU_EXTRA
+# (dodatkowe flagi qemu, np. GL: QEMU_EXTRA='-device virtio-vga-gl -display gtk,gl=on').
 #
 # W VM katalog dotfiles jest podmontowany przez 9p pod /mnt/host — testujesz
 # DOKŁADNIE ten kod, który masz lokalnie, bez klonowania z GitHuba.
@@ -24,7 +25,7 @@ VM_DIR="${VM_DIR:-$HOME/.cache/dotfiles-vm}"
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MEM="${MEM:-4G}"
 SMP="${SMP:-2}"
-DISPLAY="${DISPLAY:-gtk}"
+QEMU_DISPLAY="${QEMU_DISPLAY:-gtk}"   # nie DISPLAY — to zmienna X11 hosta (:0)!
 SSH_PORT_BASE=2222    # arch=22221 fedora=22222 debian=22223 ubuntu=22224
 
 declare -A IMAGE_URL=(
@@ -66,10 +67,10 @@ ensure_image() {
     local distro=$1 url image
     image="$VM_DIR/$(basename "$(image_url "$distro")")"
     if [ ! -f "$image" ]; then
-        echo "==> Pobieram obraz: $(image_url "$distro")"
+        echo "==> Pobieram obraz: $(image_url "$distro")" >&2   # stderr: nie psuje $(ensure_image ...)
         curl -fL --progress-bar -o "$image" "$(image_url "$distro")"
     fi
-    echo "$image"
+    echo "$image"   # na stdout WYŁĄCZNIE ścieżka (cmd substitution)
 }
 
 # --- Dysk + seed cloud-init ----------------------------------------------------
@@ -126,8 +127,8 @@ local-hostname: dotfiles-$distro" > "$VM_DIR/meta-data"
 
 # Uruchom qemu z oknem (gtk) — wspólne dla up i start
 launch_qemu() {
-    local distro=$1 display_flag="-display $DISPLAY"
-    [ "$DISPLAY" = "none" ] && display_flag=""
+    local distro=$1 display_flag="-display $QEMU_DISPLAY"
+    [ "$QEMU_DISPLAY" = "none" ] && display_flag=""
 
     echo "==> Start VM: $distro (ssh: port $(ssh_port "$distro"), user: test)"
     echo "    w VM: dotfiles pod /mnt/host, np.:"

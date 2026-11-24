@@ -43,14 +43,13 @@ else
 fi
 
 if [ -d ~/.ssh ]; then
-    # tar zamiast cp: nieczytelne wpisy (np. martwe podkatalogi) są pomijane
-    # z ostrzeżeniem, zamiast przerywać cały eksport
-    mkdir -p "$BACKUP_DIR/ssh"
-    # ostrzeżenia tara (np. o fantomowych wpisach) idą na stderr — NIE do potoku
-    tar -C "$HOME/.ssh" -cf - . | tar -C "$BACKUP_DIR/ssh" -xf -
-    chmod 700 "$BACKUP_DIR/ssh"
-    chmod 600 "$BACKUP_DIR/ssh/"* 2>/dev/null || true
-    chmod 644 "$BACKUP_DIR/ssh/"*.pub 2>/dev/null || true
+    # ostrzeż o nieczytelnych wpisach (np. katalogi bez prawa wejścia)
+    UNREADABLE=$(find ~/.ssh -mindepth 1 ! -readable 2>/dev/null || true)
+    [ -n "$UNREADABLE" ] && echo "[!] ~/.ssh: pomijam nieczytelne wpisy (napraw: chmod -R u+rwX ~/.ssh): $(echo "$UNREADABLE" | tr '\n' ' ')"
+    # rsync zamiast cp: nie ubija się na pojedynczych błędnych wpisach
+    rsync -a ~/.ssh/ "$BACKUP_DIR/ssh/" 2>/dev/null || true
+    # kopie plików w archiwum muszą być czytelne dla finalnego tara
+    chmod -R u+rwX "$BACKUP_DIR/ssh" 2>/dev/null || true
 else
     echo "  -> ssh: pomijam (brak ~/.ssh)"
 fi

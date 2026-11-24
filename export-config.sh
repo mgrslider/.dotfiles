@@ -14,7 +14,7 @@ if ! command -v pv &>/dev/null; then
 fi
 
 BACKUP_DIR=~/backup_export
-rm -rdf "$BACKUP_DIR"
+rm -rf "$BACKUP_DIR"
 mkdir -p "$BACKUP_DIR"
 
 find ~/.dotfiles -type f -name '*.tar.gpg' -delete 2>/dev/null || true
@@ -30,24 +30,57 @@ copy_item() {
     | tar -C "$dst" -xf -
 }
 
-# Kopiowanie danych
-cp ~/.my-git-credentials "$BACKUP_DIR/my-git-credentials"
-cp -r ~/.ssh "$BACKUP_DIR/ssh"
-chmod 700 "$BACKUP_DIR/ssh"
-chmod 600 "$BACKUP_DIR/ssh/"* 2>/dev/null || true
-chmod 644 "$BACKUP_DIR/ssh/"*.pub 2>/dev/null || true
+# Kopiowanie danych — każda sekcja warunkowa: brak elementu = pomijamy (nie błąd)
 
-sudo cp -r /etc/openvpn "$BACKUP_DIR/openvpn"
-sudo chown -R "$USER:$USER" "$BACKUP_DIR/openvpn"
+if [ -f ~/.my-git-credentials ]; then
+    cp ~/.my-git-credentials "$BACKUP_DIR/my-git-credentials"
+else
+    echo "  -> my-git-credentials: pomijam (brak pliku)"
+fi
 
-sudo cp /etc/hosts "$BACKUP_DIR/hosts"
-sudo chown "$USER:$USER" "$BACKUP_DIR/hosts"
-sudo grep -E '^\s*[^#].*\s(/work|/data|/backup)\s' /etc/fstab > "$BACKUP_DIR/fstab_snippet"
-sudo chown "$USER:$USER" "$BACKUP_DIR/fstab_snippet"
-sudo cp /etc/crypttab "$BACKUP_DIR/crypttab"
-sudo chown "$USER:$USER" "$BACKUP_DIR/crypttab"
-sudo cp -r /etc/luks-keys "$BACKUP_DIR/luks-keys"
-sudo chown -R "$USER:$USER" "$BACKUP_DIR/luks-keys"
+if [ -d ~/.ssh ]; then
+    cp -r ~/.ssh "$BACKUP_DIR/ssh"
+    chmod 700 "$BACKUP_DIR/ssh"
+    chmod 600 "$BACKUP_DIR/ssh/"* 2>/dev/null || true
+    chmod 644 "$BACKUP_DIR/ssh/"*.pub 2>/dev/null || true
+else
+    echo "  -> ssh: pomijam (brak ~/.ssh)"
+fi
+
+if sudo test -d /etc/openvpn; then
+    sudo cp -r /etc/openvpn "$BACKUP_DIR/openvpn"
+    sudo chown -R "$USER:$USER" "$BACKUP_DIR/openvpn"
+else
+    echo "  -> openvpn: pomijam (brak /etc/openvpn)"
+fi
+
+if sudo test -f /etc/hosts; then
+    sudo cp /etc/hosts "$BACKUP_DIR/hosts"
+    sudo chown "$USER:$USER" "$BACKUP_DIR/hosts"
+fi
+
+# wpis fstab dotyczący /work|/data|/backup — opcjonalny (grep kończy się błędem, gdy pusto)
+if sudo grep -E '^\s*[^#].*\s(/work|/data|/backup)\s' /etc/fstab > /tmp/fstab_snippet 2>/dev/null; then
+    sudo chown "$USER:$USER" /tmp/fstab_snippet
+    mv /tmp/fstab_snippet "$BACKUP_DIR/fstab_snippet"
+else
+    echo "  -> fstab_snippet: pomijam (brak pasujących wpisów)"
+    rm -f /tmp/fstab_snippet
+fi
+
+if sudo test -s /etc/crypttab; then
+    sudo cp /etc/crypttab "$BACKUP_DIR/crypttab"
+    sudo chown "$USER:$USER" "$BACKUP_DIR/crypttab"
+else
+    echo "  -> crypttab: pomijam (brak /etc/crypttab)"
+fi
+
+if sudo test -d /etc/luks-keys; then
+    sudo cp -r /etc/luks-keys "$BACKUP_DIR/luks-keys"
+    sudo chown -R "$USER:$USER" "$BACKUP_DIR/luks-keys"
+else
+    echo "  -> luks-keys: pomijam (brak /etc/luks-keys)"
+fi
 
 copy_item ~/.thunderbird "$BACKUP_DIR/thunderbird" "thunderbird"
 

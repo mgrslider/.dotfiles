@@ -3,20 +3,24 @@ set -e
 
 FILE="$1"
 if [ -z "$FILE" ]; then
-  echo "Użycie: ./restore.sh backup_XXXXXXXX.tar.gz.gpg"
+  echo "Użycie: ./import-config.sh backup_XXXXXXXX.tar.gpg"
   exit 1
 fi
 
 if ! command -v pv &>/dev/null || ! command -v gpg &>/dev/null || ! command -v tar &>/dev/null; then
   if command -v dnf &>/dev/null; then
-    sudo dnf install -y pv gnupg2 tar
+    sudo dnf install -y pv gnupg2 tar acl
   elif command -v apt &>/dev/null; then
-    sudo apt update && sudo apt install -y pv gnupg tar
+    sudo apt update && sudo apt install -y pv gnupg tar acl
   elif command -v pacman &>/dev/null; then
-    sudo pacman -S --needed --noconfirm pv gnupg tar
+    sudo pacman -S --needed --noconfirm pv gnupg tar acl
   else
     echo "Nieznany menedżer pakietów"; exit 1
   fi
+fi
+# setfacl (używany niżej dla /etc/openvpn) — wymagany pakiet acl
+if ! command -v setfacl &>/dev/null; then
+  echo "[!] Brak setfacl — sekcje ACL zostaną pominięte (zainstaluj pakiet acl)"
 fi
 
 copy_item() {
@@ -38,41 +42,73 @@ gpg --batch --yes --passphrase-fd 3 -d "$FILE" 3<<<"$PASS" \
   | tar -x -C "$RESTORE_DIR"
 unset PASS
 
-# SSH
-cp -r "$RESTORE_DIR/ssh" ~/.ssh
-chmod 700 ~/.ssh
-chmod 600 ~/.ssh/* 2>/dev/null || true
-chmod 644 ~/.ssh/*.pub 2>/dev/null || true
-# Fix remove dla .dotfiles
-git -C ~/.dotfiles remote set-url origin git@github.com:mgrslider/.dotfiles.git
+# SSH (opcjonalnie — tylko jeśli jest w archiwum)
+if [ -d "$RESTORE_DIR/ssh" ]; then
+  cp -r "$RESTORE_DIR/ssh" ~/.ssh
+  chmod 700 ~/.ssh
+  chmod 600 ~/.ssh/* 2>/dev/null || true
+  chmod 644 ~/.ssh/*.pub 2>/dev/null || true
+else
+  echo "  -> ssh: pomijam (brak w archiwum)"
+fi
+# Fix remote dla .dotfiles
+if [ -d ~/.dotfiles/.git ]; then
+  git -C ~/.dotfiles remote set-url origin git@github.com:mgrslider/.dotfiles.git
+fi
 
-# OpenVPN
-sudo mkdir -p /etc/openvpn
-sudo cp -r "$RESTORE_DIR/openvpn/." /etc/openvpn/
-sudo setfacl -m u:$USER:rx /etc/openvpn/client/
-# setup sudoers for vpns
-echo "$USER ALL=(root) NOPASSWD: /usr/bin/systemctl start openvpn-client@*, /usr/bin/systemctl stop openvpn-client@*, /usr/bin/ls /etc/openvpn/client/" | sudo tee /etc/sudoers.d/openvpn-i3 > /dev/null
-sudo chmod 440 /etc/sudoers.d/openvpn-i3
-sudo visudo -c
+# OpenVPN (opcjonalnie)
+if [ -d "$RESTORE_DIR/openvpn" ]; then
+  sudo mkdir -p /etc/openvpn
+  sudo cp -r "$RESTORE_DIR/openvpn/." /etc/openvpn/
+  if command -v setfacl &>/dev/null; then
+    sudo setfacl -m u:$USER:rx /etc/openvpn/client/
+  fi
+  # setup sudoers dla vpns (nazwa neutralna środowiskowo — nie openvpn-i3)
+  echo "$USER ALL=(root) NOPASSWD: /usr/bin/systemctl start openvpn-client@*, /usr/bin/systemctl stop openvpn-client@*, /usr/bin/ls /etc/openvpn/client/" | sudo tee /etc/sudoers.d/openvpn-user > /dev/null
+  sudo chmod 440 /etc/sudoers.d/openvpn-user
+  sudo visudo -c
+else
+  echo "  -> openvpn: pomijam (brak w archiwum)"
+fi
 
-# Thunderbird
-copy_item "$RESTORE_DIR/thunderbird" ~/.thunderbird "thunderbird"
+# Thunderbird (opcjonalnie)
+if [ -d "$RESTORE_DIR/thunderbird" ]; then
+  copy_item "$RESTORE_DIR/thunderbird" ~/.thunderbird "thunderbird"
+else
+  echo "  -> thunderbird: pomijam (brak w archiwum)"
+fi
 
-#git-credentials
-cp "$RESTORE_DIR/my-git-credentials" ~/.my-git-credentials
-chmod 600 ~/.my-git-credentials
+# git-credentials (opcjonalnie)
+if [ -f "$RESTORE_DIR/my-git-credentials" ]; then
+  cp "$RESTORE_DIR/my-git-credentials" ~/.my-git-credentials
+  chmod 600 ~/.my-git-credentials
+else
+  echo "  -> my-git-credentials: pomijam (brak w archiwum)"
+fi
 
-# hosts
-sudo cp "$RESTORE_DIR/hosts" /etc/hosts
+# hosts / fstab / crypttab / luks-keys (opcjonalne — tylko gdy system ich używa)
+if [ -f "$RESTORE_DIR/hosts" ]; then
+  sudo cp "$RESTORE_DIR/hosts" /etc/hosts
+fi
 
-sudo cp "$RESTORE_DIR/crypttab" /etc/crypttab
-sudo tee -a /etc/fstab < "$RESTORE_DIR/fstab_snippet" > /dev/null
-sudo mkdir -p /etc/luks-keys
-sudo cp -r "$RESTORE_DIR/luks-keys/." /etc/luks-keys/
+if [ -f "$RESTORE_DIR/crypttab" ]; then
+  sudo cp "$RESTORE_DIR/crypttab" /etc/crypttab
+fi
 
-# weryfikacja fstab
-sudo systemctl daemon-reload
-sudo mount -a && echo "OK — montowanie działa." || echo "BŁĄD montowania — sprawdź $FSTAB!"
+if [ -f "$RESTORE_DIR/fstab_snippet" ]; then
+  sudo tee -a /etc/fstab < "$RESTORE_DIR/fstab_snippet" > /dev/null
+fi
+
+if [ -d "$RESTORE_DIR/luks-keys" ]; then
+  sudo mkdir -p /etc/luks-keys
+  sudo cp -r "$RESTORE_DIR/luks-keys/." /etc/luks-keys/
+fi
+
+# weryfikacja fstab (tylko gdy coś przywrócono)
+if [ -f "$RESTORE_DIR/fstab_snippet" ]; then
+  sudo systemctl daemon-reload
+  sudo mount -a && echo "OK — montowanie działa." || echo "BŁĄD montowania — sprawdź /etc/fstab!"
+fi
 
 rm -rf "$RESTORE_DIR"
 echo "Przywrócono."

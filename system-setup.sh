@@ -1,88 +1,140 @@
 #!/bin/bash
 set -euo pipefail
 
-MARKER="$HOME/.system_setup"
+# Instalator dotfiles — niezależny od środowiska.
+# Obsługuje: arch, fedora, debian, ubuntu (i pochodne przez ID_LIKE).
+#
+# Użycie:
+#   ./system-setup.sh                          # menu interaktywne
+#   ./system-setup.sh --profile i3|gnome|minimal
+#   ./system-setup.sh --profile i3 --with docker,backup --without audio
+#   ./system-setup.sh --list                   # pokaż komponenty
+#   ./system-setup.sh [1|2|3|4] [opcje]        # pojedynczy krok
+#
+# Kroki: 1=pakiety 2=dotfiles 3=stow 4=logowanie, all=wszystko
 
-if [ -f /etc/os-release ]; then
-    . /etc/os-release
-    DISTRO="$ID"
-else
-    echo "Nie można wykryć dystrybucji"; exit 1
-fi
+MARKER="$HOME/.system_setup"
+SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$SETUP_DIR/setup/lib/common.sh"
+# shellcheck disable=SC1091
+source "$SETUP_DIR/setup/groups.sh"
+
+PROFILE=""
+SELECTED=""
+WITH_LIST=""
+WITHOUT_LIST=""
+STEP="all"
+LIST_ONLY=false
+
+usage() {
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+}
+
+# --- Parsowanie argumentów ---------------------------------------------------
+
+parse_args() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --profile)  PROFILE="${2:-}"; shift 2 ;;
+            --with)     WITH_LIST="${2:-}"; shift 2 ;;
+            --without)  WITHOUT_LIST="${2:-}"; shift 2 ;;
+            --list)     LIST_ONLY=true; shift ;;
+            -h|--help)  usage ;;
+            1|2|3|4|all) STEP="$1"; shift ;;
+            *) die "Nieznany argument: $1 (użyj --help)" ;;
+        esac
+    done
+}
+
+resolve_profile() {
+    [ -n "$PROFILE" ] || die "Brak profilu (--profile i3|gnome|minimal)"
+    profile_default_groups "$PROFILE" >/dev/null || die "Nieznany profil: $PROFILE"
+    SELECTED=""
+    add_components "$(profile_default_groups "$PROFILE")"
+    [ -n "$WITH_LIST" ]    && add_components "$(echo "$WITH_LIST" | tr ',' ' ')"
+    [ -n "$WITHOUT_LIST" ] && remove_components "$(echo "$WITHOUT_LIST" | tr ',' ' ')"
+    validate_selection
+}
+
+menu_select() {
+    local choice toggles g num
+    echo "Wykryta dystrybucja: $DISTRO"
+    echo
+    echo "Wybierz środowisko:"
+    echo "  1) i3       (tiling WM + Xorg)"
+    echo "  2) GNOME    (pełne środowisko)"
+    echo "  3) minimal  (tylko core — serwer/od zera)"
+    read -rp "Wybór [1-3]: " choice
+    case "$choice" in
+        1) PROFILE=i3 ;;
+        2) PROFILE=gnome ;;
+        3) PROFILE=minimal ;;
+        *) die "Nieprawidłowy wybór: $choice" ;;
+    esac
+    SELECTED=""
+    add_components "$(profile_default_groups "$PROFILE")"
+
+    # komponenty opcjonalne do zaznaczenia
+    local optional=() names=()
+    for g in "${COMPONENTS[@]}"; do
+        case "$g" in
+            core|wm-i3|de-gnome) continue ;;
+            *) [ "$(profile_default_groups "$PROFILE" | grep -c "$g")" -eq 0 ] && optional+=("$g") ;;
+        esac
+    done
+    if [ "${#optional[@]}" -gt 0 ]; then
+        echo
+        echo "Opcjonalne komponenty:"
+        num=1
+        for g in "${optional[@]}"; do
+            local mark=" "
+            echo " $SELECTED " | grep -q " $g " && mark="x"
+            printf "  [%s] %2d) %-8s %s\n" "$mark" "$num" "$g" "$(group_packages "$g" | tr '\n' ' ' | head -c 70)"
+            num=$((num + 1))
+        done
+        read -rp "Numery do PRZEŁĄCZENIA (np. 1 3), Enter = zostaw domyślne: " toggles
+        for num in $toggles; do
+            g="${optional[$((num - 1))]:-}"
+            [ -z "$g" ] && die "Brak komponentu o numerze: $num"
+            if echo " $SELECTED " | grep -q " $g "; then
+                remove_components "$g"
+            else
+                add_components "$g"
+            fi
+        done
+    fi
+    validate_selection
+    echo
+    log "Wybrano profil: $PROFILE — komponenty:$SELECTED"
+}
+
+list_components() {
+    local g
+    echo "Dostępne komponenty:"
+    for g in "${COMPONENTS[@]}"; do
+        printf "  %-9s %s\n" "$g" "$(group_packages "$g" | tr '\n' ' ')"
+    done
+}
+
+# --- Instalacja pakietów -----------------------------------------------------
 
 step1_packages() {
-    echo "==> [1/4] Instalacja pakietów"
-    if [ "$DISTRO" = "arch" ]; then
-        PACKAGES=(
-            snapper snap-pac base-devel
-            i3-wm i3blocks i3lock i3status
-            git vim neovim ghostty
-            unzip curl gnupg rsync htop
-            pv tar fzf stow docker
-            rofi feh redshift maim xclip
-            xdotool ddcutil lm_sensors smartmontools
-            openvpn networkmanager network-manager-applet
-            firefox thunderbird keepassxc nautilus
-            rclone pavucontrol wireplumber
-            pipewire pipewire-pulse pipewire-alsa 
-            xorg-xinit xorg-server dunst
-            gnome-disk-utility btop
-            bash-completion scrcpy starship
-            xdg-desktop-portal-gtk polybar
-            tree-sitter tree-sitter-cli
-            ttf-nerd-fonts-symbols ttf-jetbrains-mono-nerd 
-        )
-        sudo pacman -S --needed --noconfirm "${PACKAGES[@]}"
-        sudo pacman -S --needed --noconfirm libreoffice-still
-        sudo systemctl enable NetworkManager
-        sudo localectl set-keymap pl
-        sudo systemctl enable --now docker.service
-        sudo usermod -aG docker $(whoami)
-    fi
-    if [ "$DISTRO" = "fedora" ]; then
-        sudo dnf copr enable -y scottames/ghostty
-        sudo dnf copr enable -y atim/starship
-        sudo dnf copr enable -y zeno/scrcpy
-        PACKAGES=(
-            i3 i3blocks git vim neovim ghostty
-            unzip curl gnupg gnupg2 tar fzf stow
-            rofi feh redshift maim xclip
-            xdotool ddcutil lm_sensors smartmontools
-            openvpn firefox thunderbird
-            libreoffice keepassxc nautilus
-            rclone pipewire pipewire-pulse
-            pipewire-alsa wireplumber pavucontrol
-            steam xorg-x11-xinit xorg-x11-server-Xorg
-            NetworkManager NetworkManager-tui blueman bluez
-            bash-completion scrcpy starship
-        )
-        sudo dnf install -y "${PACKAGES[@]}"
-    fi
-    if [ "$DISTRO" = "debian" ]; then
-        sudo apt update
-        sudo apt install -y \
-            ghostty i3 i3blocks git vim neovim stow fzf \
-            unzip curl gnupg rsync htop \
-            rofi feh redshift maim xclip \
-            xdotool ddcutil lm-sensors smartmontools network-manager \
-            network-manager-gnome network-manager-openvpn openvpn \
-            firefox-esr thunderbird \
-            libreoffice keepassxc nautilus \
-            rclone pipewire pipewire-pulse \
-            pipewire-alsa wireplumber pavucontrol \
-            bash-completion xinit scrcpy
-        sudo apt install -y software-properties-common
-        sudo add-apt-repository -y contrib non-free non-free-firmware
-        sudo dpkg --add-architecture i386
-        sudo apt update
-        sudo apt install -y nvidia-driver nvidia-settings
-        sudo apt install -y steam-installer
-        curl -sS https://starship.rs/install.sh | sh -s -- -y
-    fi
+    log "==> [1/4] Instalacja pakietów ($DISTRO, profil: $PROFILE)"
+    local g p
+    for g in $SELECTED; do
+        log "  komponent: $g"
+        # shellcheck disable=SC2086
+        pkg_install $(group_packages "$g")
+    done
+    env_setup
+    post_install
+    log "Zainstalowane komponenty:$_INSTALLED_PKGS"
 }
 
 step2_fetch_dotfiles() {
-    echo "==> [2/4] Pobieranie dotfiles"
+    log "==> [2/4] Pobieranie dotfiles"
     if [ -d "$HOME/.dotfiles" ]; then
         git -C "$HOME/.dotfiles" pull --ff-only
     else
@@ -91,40 +143,101 @@ step2_fetch_dotfiles() {
 }
 
 step3_install_dotfiles() {
-    echo "==> [3/4] Instalacja dotfiles"
-    cd "$HOME/.dotfiles"
-    ./update.sh
-    cd "$HOME"
+    log "==> [3/4] Instalacja dotfiles (stow)"
+    (cd "$HOME/.dotfiles" && ./update.sh)
+}
+
+# --- Logowanie (krok 4) ------------------------------------------------------
+
+setup_autologin_gdm() {
+    local user conf
+    user="$(id -un)"
+    conf=/etc/gdm/custom.conf
+    [ "$(detect_dm)" = "gdm3" ] && conf=/etc/gdm3/custom.conf
+    log "Włączam autologin GDM dla '$user' w $conf (LUKS wykryty — hasło podawane przy odszyfrowaniu dysku)"
+    sudo mkdir -p "$(dirname "$conf")"
+    sudo touch "$conf"
+    # idempotentnie: usuń stare wpisy i dopisz nowe
+    sudo sed -i '/^AutomaticLoginEnable/d; /^AutomaticLogin=/d' "$conf"
+    printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=%s\n' "$user" | sudo tee -a "$conf" >/dev/null
 }
 
 step4_login_fixes() {
-    echo "==> [4/4] Poprawki do logowania"
-    CURRENT_DM=$(basename "$(readlink -f /etc/systemd/system/display-manager.service)" .service 2>/dev/null || true)
-    if [ -n "$CURRENT_DM" ] && [ "$CURRENT_DM" != "display-manager" ]; then
-        sudo systemctl disable "$CURRENT_DM"
+    log "==> [4/4] Poprawki do logowania (profil: $PROFILE)"
+    local dm
+    dm="$(detect_dm)"
+    if [ "$PROFILE" = "i3" ]; then
+        # i3: konsolowe logowanie + startx (bez DM)
+        if [ -n "$dm" ]; then
+            log "Wyłączam DM: $dm"
+            sudo systemctl disable "$dm" || true
+        fi
+        sudo systemctl set-default multi-user.target
+        echo "exec i3" > "$HOME/.xinitrc"
+    elif [ -n "$dm" ]; then
+        # DE (GNOME itp.): zostaw DM, autologin tylko przy szyfrowaniu dysku.
+        # Reguła: LUKS obecny -> autologin OK (hasło podajemy wcześniej przy
+        # odszyfrowaniu dysku); bez szyfrowania hasło logowania jest jedyną
+        # bramą -> zostawiamy standardowe logowanie.
+        if has_luks; then
+            setup_autologin_gdm
+        else
+            log "Brak szyfrowania dysku (LUKS) — nie włączam autologinu, zostawiam logowanie hasłem"
+        fi
+    else
+        # minimal/serwer: bez graficznego logowania
+        log "Brak DM — ustawiam multi-user.target"
+        sudo systemctl set-default multi-user.target
     fi
-    sudo systemctl set-default multi-user.target
-    echo "exec i3" > "$HOME/.xinitrc"
 }
 
+# --- Uruchamianie -------------------------------------------------------------
+
 run_all() {
-    if [ -f "$MARKER" ]; then
-        echo "Skrypt już wykonany. Usuń $MARKER aby powtórzyć, lub uruchom pojedynczy krok: $0 <1|2|3|4>"
+    local selection="profil=$PROFILE komponenty=$SELECTED"
+    if [ -f "$MARKER" ] && grep -qF "$selection" "$MARKER"; then
+        echo "Skrypt już wykonany dla tego wyboru ($selection)."
+        echo "Usuń $MARKER aby powtórzyć, lub uruchom pojedynczy krok: $0 <1|2|3|4>"
         exit 0
     fi
     step1_packages
     step2_fetch_dotfiles
     step3_install_dotfiles
     step4_login_fixes
-    touch "$MARKER"
-    echo "==> Gotowe. Zalecany reboot."
+    echo "$selection" > "$MARKER"
+    log "Gotowe. Zalecany reboot."
 }
 
-case "${1:-all}" in
-    1) step1_packages ;;
-    2) step2_fetch_dotfiles ;;
-    3) step3_install_dotfiles ;;
-    4) step4_login_fixes ;;
-    all) run_all ;;
-    *) echo "Użycie: $0 [1|2|3|4|all]"; exit 1 ;;
-esac
+main() {
+    detect_distro
+    load_distro_lib
+    parse_args "$@"
+
+    if $LIST_ONLY; then
+        list_components
+        exit 0
+    fi
+
+    if [ -n "$PROFILE" ]; then
+        resolve_profile
+    elif [ -t 0 ]; then
+        menu_select
+    else
+        usage
+    fi
+
+    save_profile
+
+    case "$STEP" in
+        1)    step1_packages ;;
+        2)    step2_fetch_dotfiles ;;
+        3)    step3_install_dotfiles ;;
+        4)    step4_login_fixes ;;
+        all)  run_all ;;
+    esac
+}
+
+# main tylko przy bezpośrednim uruchomieniu (source = tylko definicje, do testów)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

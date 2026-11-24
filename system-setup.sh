@@ -243,6 +243,11 @@ main() {
 
     if [ -n "$PROFILE" ]; then
         resolve_profile
+    elif load_profile && [ -n "$PROFILE" ]; then
+        # brak --profile, ale jest zapisany profil (np. kroki 1-4 po instalacji) — użyj go
+        SELECTED=""
+        add_components "$(echo "$COMPONENTS" | tr ',' ' ')"
+        log "Używam zapisanego profilu: $PROFILE (komponenty:$SELECTED)"
     elif [ -t 0 ]; then
         menu_select
     else

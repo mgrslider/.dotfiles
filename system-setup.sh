@@ -194,10 +194,12 @@ step4_login_fixes() {
             echo "exec i3" > "$HOME/.xinitrc"
         fi
     elif [ -n "$dm" ]; then
-        # DE (GNOME itp.): zostaw DM, autologin tylko przy szyfrowaniu dysku.
+        # DE (GNOME itp.): zostaw DM + graficzny boot, autologin tylko przy szyfrowaniu dysku.
         # Reguła: LUKS obecny -> autologin OK (hasło podajemy wcześniej przy
         # odszyfrowaniu dysku); bez szyfrowania hasło logowania jest jedyną
         # bramą -> zostawiamy standardowe logowanie.
+        sudo systemctl set-default graphical.target
+        log "Boot graficzny (graphical.target), DM: $dm"
         if has_luks; then
             setup_autologin_gdm
         else

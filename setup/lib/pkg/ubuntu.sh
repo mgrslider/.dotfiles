@@ -3,6 +3,7 @@
 
 declare -gA PKG_MAP=(
     [build-tools]=build-essential
+    [gnome]=ubuntu-desktop
     [i3-wm]=i3
     [xorg-init]=xinit
     [xorg-server]=xserver-xorg

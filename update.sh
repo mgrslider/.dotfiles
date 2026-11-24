@@ -32,12 +32,14 @@ STOW_FOLDERS="$(find . -maxdepth 1 -mindepth 1 -type d \
     -printf '%f\n')"
 
 for folder in $STOW_FOLDERS; do
-    # profile-aware: pomijaj pakiety niezgodne z wybranym środowiskiem
+    # profile-aware: pomijaj pakiety niezgodne z wybranym środowiskiem.
+    # Przy pomijaniu ODINSTALUJ stare linki (stow -D) — inaczej po zmianie
+    # profilu (np. i3 -> gnome) zostają resztki poprzedniego środowiska.
     if [ -n "$PROFILE" ]; then
         case "$folder" in
-            i3)       [ "$PROFILE" = "i3" ]      || { echo "Pomijam: $folder (profil=$PROFILE)"; continue; } ;;
-            de-gnome) [ "$PROFILE" = "gnome" ]   || { echo "Pomijam: $folder (profil=$PROFILE)"; continue; } ;;
-            backup)   component_selected backup || { echo "Pomijam: $folder (komponent backup nie wybrany)"; continue; } ;;
+            i3)       [ "$PROFILE" = "i3" ]      || { stow -D "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (profil=$PROFILE)"; continue; } ;;
+            de-gnome) [ "$PROFILE" = "gnome" ]   || { stow -D "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (profil=$PROFILE)"; continue; } ;;
+            backup)   component_selected backup || { stow -D "$folder" 2>/dev/null || true; systemctl --user disable --now onedrive.timer 2>/dev/null || true; echo "Pomijam + czyszczę linki i timer: backup (nie wybrany)"; continue; } ;;
         esac
     fi
     # znajdź kolidujące pliki (symulacja)

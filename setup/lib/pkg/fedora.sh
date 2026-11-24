@@ -3,6 +3,7 @@
 
 declare -gA PKG_MAP=(
     [build-tools]=@development-tools
+    [gnome]=@gnome-desktop-environment
     [i3-wm]=i3
     [xorg-init]=xorg-x11-xinit
     [xorg-server]=xorg-x11-server-Xorg

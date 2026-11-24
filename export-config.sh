@@ -43,7 +43,11 @@ else
 fi
 
 if [ -d ~/.ssh ]; then
-    cp -r ~/.ssh "$BACKUP_DIR/ssh"
+    # tar zamiast cp: nieczytelne wpisy (np. martwe podkatalogi) są pomijane
+    # z ostrzeżeniem, zamiast przerywać cały eksport
+    mkdir -p "$BACKUP_DIR/ssh"
+    # ostrzeżenia tara (np. o fantomowych wpisach) idą na stderr — NIE do potoku
+    tar -C "$HOME/.ssh" -cf - . | tar -C "$BACKUP_DIR/ssh" -xf -
     chmod 700 "$BACKUP_DIR/ssh"
     chmod 600 "$BACKUP_DIR/ssh/"* 2>/dev/null || true
     chmod 644 "$BACKUP_DIR/ssh/"*.pub 2>/dev/null || true

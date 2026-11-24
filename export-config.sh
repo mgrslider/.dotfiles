@@ -1,6 +1,10 @@
 #!/bin/bash
 set -e
 
+# NIE uruchamiaj przez sudo — dane są w $HOME zwykłego usera, a sudo skrypt
+# wywołuje sam (tylko do odczytu /etc/*). Przy sudo HOME=/root -> puste kopie.
+[ "$(id -u)" -eq 0 ] && { echo "BŁĄD: uruchom jako zwykły użytkownik, BEZ sudo (skrypt sam używa sudo do /etc/*)"; exit 1; }
+
 if ! command -v pv &>/dev/null; then
   if command -v dnf &>/dev/null; then
     sudo dnf install -y pv gnupg2 tar

@@ -1,6 +1,10 @@
 #!/bin/bash
 set -e
 
+# NIE uruchamiaj przez sudo — dane wracają do $HOME zwykłego usera, a sudo
+# skrypt wywołuje sam (tylko do zapisu w /etc/*).
+[ "$(id -u)" -eq 0 ] && { echo "BŁĄD: uruchom jako zwykły użytkownik, BEZ sudo (skrypt sam używa sudo do /etc/*)"; exit 1; }
+
 FILE="$1"
 if [ -z "$FILE" ]; then
   echo "Użycie: ./import-config.sh backup_XXXXXXXX.tar.gpg"

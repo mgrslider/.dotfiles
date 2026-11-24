@@ -128,6 +128,9 @@ mounts:
   - ["hostshare", "/mnt/host", "9p", "trans=virtio,version=9p2000.L,rw", "0", "0"]
 growpart:
   mode: auto
+# Fedora cloud: katalog domowy potrafi zostać z ownerem root — poprawka
+runcmd:
+  - chown -R test:test /home/test
 EOF
     echo "instance-id: dotfiles-$distro-01
 local-hostname: dotfiles-$distro" > "$VM_DIR/meta-data"

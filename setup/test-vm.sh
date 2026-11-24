@@ -235,7 +235,8 @@ cmd_view() {
     if command -v vncviewer >/dev/null 2>&1; then
         exec vncviewer "127.0.0.1::$port"        # '::' = port (':N' byłoby numerem ekranu!)
     elif command -v gvncviewer >/dev/null 2>&1; then
-        exec gvncviewer "127.0.0.1::$port" 2>/dev/null
+        # gtk-vnc: POLECENIE 'host:numer_ekranu' (port = 5900+N); składnia '::port' jest ignorowana!
+        exec gvncviewer "127.0.0.1:$(vnc_display "$distro")"
     elif command -v xtigervncviewer >/dev/null 2>&1; then
         exec xtigervncviewer "127.0.0.1::$port"
     else

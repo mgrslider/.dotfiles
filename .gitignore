@@ -8,3 +8,5 @@ vpn.list
 *_TOKEN
 .secrets
 .zshrc.local
+# profil Firefoksa (hasła, sesje!) — tylko przez export/import, NIGDY do repo
+mozilla/

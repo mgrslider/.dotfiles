@@ -80,6 +80,7 @@ fi
 
 # Firefox (opcjonalnie) — hasła, zakładki i rozszerzenia siedzą w profilu,
 # więc po przywróceniu nie trzeba nic konfigurować ani logować się ponownie.
+# Profil NIGDY nie idzie do stow/repo — tylko przez ten szyfrowany import.
 if ls -d "$RESTORE_DIR"/firefox-* >/dev/null 2>&1; then
   if pgrep -x firefox >/dev/null 2>&1 || pgrep -x firefox-esr >/dev/null 2>&1; then
     echo "BŁĄD: Firefox jest uruchomiony — zamknij go i uruchom import ponownie (inaczej profil może się uszkodzić)"
@@ -87,38 +88,22 @@ if ls -d "$RESTORE_DIR"/firefox-* >/dev/null 2>&1; then
   fi
 fi
 if [ -d "$RESTORE_DIR/firefox-xdg" ]; then
-  copy_item "$RESTORE_DIR/firefox-xdg" ~/.config/mozilla "firefox (XDG ~/.config/mozilla)"
+  copy_item "$RESTORE_DIR/firefox-xdg" ~/.config/mozilla "firefox (~/.config/mozilla)"
 else
-  echo "  -> firefox (XDG): pomijam (brak w archiwum)"
-fi
-if [ -d "$RESTORE_DIR/firefox-legacy" ]; then
-  copy_item "$RESTORE_DIR/firefox-legacy" ~/.mozilla "firefox (legacy ~/.mozilla)"
-else
-  echo "  -> firefox (legacy): pomijam (brak w archiwum)"
+  echo "  -> firefox: pomijam (brak w archiwum)"
 fi
 if [ -d "$RESTORE_DIR/firefox-snap-xdg" ]; then
   mkdir -p ~/snap/firefox/common/.config
-  copy_item "$RESTORE_DIR/firefox-snap-xdg" ~/snap/firefox/common/.config/mozilla "firefox (snap XDG)"
+  copy_item "$RESTORE_DIR/firefox-snap-xdg" ~/snap/firefox/common/.config/mozilla "firefox (snap)"
 else
-  echo "  -> firefox (snap XDG): pomijam (brak w archiwum)"
-fi
-if [ -d "$RESTORE_DIR/firefox-snap-legacy" ]; then
-  mkdir -p ~/snap/firefox/common
-  copy_item "$RESTORE_DIR/firefox-snap-legacy" ~/snap/firefox/common/.mozilla "firefox (snap legacy)"
-else
-  echo "  -> firefox (snap legacy): pomijam (brak w archiwum)"
+  echo "  -> firefox (snap): pomijam (brak w archiwum)"
 fi
 # Firefox jako snap nie widzi profili poza ~/snap — gdy system ma snapa,
-# zdubluj lokalnie przywrócone profile do katalogu snapa
-if snap list firefox >/dev/null 2>&1; then
-  if [ -d ~/.config/mozilla ] && [ ! -d ~/snap/firefox/common/.config/mozilla ]; then
-    mkdir -p ~/snap/firefox/common/.config
-    copy_item ~/.config/mozilla ~/snap/firefox/common/.config/mozilla "firefox (kopia XDG do snapa)"
-  fi
-  if [ -d ~/.mozilla/firefox ] && [ ! -d ~/snap/firefox/common/.mozilla ]; then
-    mkdir -p ~/snap/firefox/common
-    copy_item ~/.mozilla ~/snap/firefox/common/.mozilla "firefox (kopia legacy do snapa)"
-  fi
+# zdubluj przywrócony profil do katalogu snapa
+if snap list firefox >/dev/null 2>&1 && [ -d ~/.config/mozilla ] \
+   && [ ! -d ~/snap/firefox/common/.config/mozilla ]; then
+  mkdir -p ~/snap/firefox/common/.config
+  copy_item ~/.config/mozilla ~/snap/firefox/common/.config/mozilla "firefox (kopia do snapa)"
 fi
 
 # git-credentials (opcjonalnie)

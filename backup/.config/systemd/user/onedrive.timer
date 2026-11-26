@@ -1,0 +1,11 @@
+[Unit]
+Description=Godzinna synchronizacja OneDrive (zamiast wpisu cron)
+
+[Timer]
+# co godzinę, jak dawny @hourly w .cronjobs/cronjobs
+OnCalendar=hourly
+# dociągnij zaległy przebieg po uśpieniu/wyłączeniu
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -40,10 +40,7 @@ vim.cmd([[
 local function setup_dynamic_statusline()
     vim.api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, {
         callback = function()
-            if vim.bo.filetype == "Otree" then
-                vim.opt.statusline = "  "
-            else
-                vim.opt_local.statusline = table.concat({
+            vim.opt_local.statusline = table.concat({
                     "  ",
                     "%#StatusLineBold#",
                     "%t %h%m%r",
@@ -57,7 +54,6 @@ local function setup_dynamic_statusline()
                     "%{v:lua.lsp_status()} | ",
                     " \u{f017} %l:%c  %P ", -- nf-fa-clock_o for line/col
                 })
-            end
         end,
     })
     vim.api.nvim_set_hl(0, "StatusLineBold", { bold = true })

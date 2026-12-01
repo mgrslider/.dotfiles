@@ -13,20 +13,14 @@ vim.cmd.highlight({ "Normal", "ctermbg=NONE" })
 
 opt.number = true
 opt.relativenumber = true
-opt.mouse = "a"
 opt.clipboard = "unnamedplus"
 opt.hlsearch = false
-opt.incsearch = true
 opt.tabstop = 4
 opt.shiftwidth = 4
 opt.expandtab = true
-opt.smartindent = true
 opt.undofile = true
-opt.inccommand = "split"
 opt.scrolloff = 16
 opt.signcolumn = "yes"
-opt.redrawtime = 10000
-opt.maxmempattern = 20000
 
 -- ============================== Keymaps ==============================
 vim.keymap.set("v", "K", ":m '<-2<CR>gv=gv", { noremap = true, silent = true, desc = "Przenieś linie w górę" })
@@ -60,7 +54,7 @@ vim.keymap.set("n", "<leader>t", function()
             if prev_win and vim.api.nvim_win_is_valid(prev_win) then
                 vim.api.nvim_set_current_win(prev_win)
             end
-        end, { buffer = term_buf, silent = true, nowait = true })
+        end, { buffer = term_buf, silent = true, nowait = true, desc = "Wyjdź z terminala" })
     end
     vim.cmd("startinsert")
 end, { desc = "Terminal" })
@@ -72,6 +66,7 @@ vim.pack.add({
     "https://github.com/mason-org/mason.nvim",
     "https://github.com/mason-org/mason-lspconfig.nvim",
     "https://github.com/folke/which-key.nvim",
+    "https://github.com/nvim-tree/nvim-web-devicons", -- ikonki plików w oil
     "https://github.com/stevearc/oil.nvim",
     "https://github.com/ibhagwan/fzf-lua",
     "https://github.com/tpope/vim-fugitive",
@@ -80,20 +75,21 @@ vim.pack.add({
     "https://github.com/MeanderingProgrammer/render-markdown.nvim",
 })
 
+-- Serwery LSP: Mason je instaluje i włącza, vim.lsp.enable() łapie je do buforów
+local servers = { "clangd", "ols", "bashls", "jdtls", "lua_ls", "kotlin_lsp" }
+
 require("which-key").setup({})
 require("mason").setup({})
--- Mason sam instaluje i włącza serwery LSP — nie trzeba nic robić ręcznie
 require("mason-lspconfig").setup({
-    ensure_installed = { "clangd", "ols", "bashls", "jdtls", "lua_ls", "kotlin_lsp" },
+    ensure_installed = servers,
     automatic_enable = true,
 })
 
 -- fzf-lua
 do
     local fzf = require("fzf-lua")
-    vim.keymap.set("n", "<Leader>ff", function()
-        fzf.files({ cwd = vim.fn.expand("%:p:h") })
-    end, { desc = "FZF: Znajdź pliki (folder aktualnego bufora)" })
+    vim.keymap.set("n", "<Leader>ff", function() fzf.files({ cwd = vim.fn.expand("%:p:h") }) end,
+        { desc = "FZF: Znajdź pliki (folder aktualnego bufora)" })
     vim.keymap.set("n", "<Leader>fs", fzf.live_grep, { desc = "FZF: Szukaj tekstu (grep)" })
 end
 
@@ -119,12 +115,13 @@ do
     vim.api.nvim_create_autocmd("LspAttach", {
         group = vim.api.nvim_create_augroup("my.lsp", {}),
         callback = function(ev)
-            local opts = { buffer = ev.buf, remap = false }
-            vim.keymap.set("n", "gd", vim.lsp.buf.definition, opts)
-            vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
-            vim.keymap.set("n", "<Leader>rn", vim.lsp.buf.rename, opts)
-            vim.keymap.set("n", "grr", function() require("fzf-lua").lsp_references() end, opts)
-            vim.keymap.set("n", "gri", function() require("fzf-lua").lsp_implementations() end, opts)
+            vim.keymap.set("n", "gd", vim.lsp.buf.definition, { buffer = ev.buf, desc = "Idź do definicji" })
+            vim.keymap.set("n", "K", vim.lsp.buf.hover, { buffer = ev.buf, desc = "Dokumentacja (hover)" })
+            vim.keymap.set("n", "<Leader>rn", vim.lsp.buf.rename, { buffer = ev.buf, desc = "Zmień nazwę symbolu" })
+            vim.keymap.set("n", "grr", function() require("fzf-lua").lsp_references() end,
+                { buffer = ev.buf, desc = "Użycia symbolu (fzf)" })
+            vim.keymap.set("n", "gri", function() require("fzf-lua").lsp_implementations() end,
+                { buffer = ev.buf, desc = "Implementacje (fzf)" })
             local client = assert(vim.lsp.get_client_by_id(ev.data.client_id))
             if client:supports_method("textDocument/completion") then
                 vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = true })
@@ -141,7 +138,6 @@ do
         },
     })
 
-    local servers = { "clangd", "ols", "bashls", "jdtls", "lua_ls", "kotlin_lsp" }
     for _, server in ipairs(servers) do
         vim.lsp.enable(server)
     end

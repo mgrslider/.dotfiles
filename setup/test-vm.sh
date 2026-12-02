@@ -115,7 +115,7 @@ users:
     lock_passwd: false
     ssh_authorized_keys:
       - $pub
-# hasło do logowania na konsoli (tty) — potrzebne do testu profilu i3 (login + startx)
+# hasło do logowania (ly/konsola tty) — potrzebne do testu profilu i3 w VM
 # maszyna testowa lokalna w QEMU, więc proste hasło jest OK
 chpasswd:
   expire: false

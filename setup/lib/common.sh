@@ -1,6 +1,6 @@
 #!/bin/bash
 # Wspólne funkcje pomocnicze instalatora dotfiles.
-# Detekcja dystrybucji, menedżera pakietów, LUKS i menedżera wyświetlania.
+# Detekcja dystrybucji, menedżera pakietów, ly i usług systemowych.
 
 DRY_RUN="${DRY_RUN:-false}"
 
@@ -46,31 +46,18 @@ load_distro_lib() {
     source "$lib"
 }
 
-# --- Wykrywanie stanu systemu ------------------------------------------------
+# --- ly (menedżer wyświetlania) ----------------------------------------------
 
-# Czy system używa szyfrowania dysku (LUKS/dm-crypt)?
-# Reguła: LUKS obecny -> autologin OK (hasło podajemy wcześniej do odszyfrowania).
-has_luks() {
-    # 1) niepusty /etc/crypttab (poza komentarzami)
-    if [ -s /etc/crypttab ] && grep -Eqv '^\s*(#|$)' /etc/crypttab 2>/dev/null; then
+# Włączenie ly jako menedżera wyświetlania. Różnice dystrybucji:
+# - Arch dostarcza tylko szablon ly@.service -> włącz na tty1 i zdejmij getty@tty1,
+# - Fedora ma zwykły ly.service -> wystarczy enable.
+enable_ly() {
+    log "Konfiguruję ly jako menedżer wyświetlania"
+    if sudo systemctl enable ly.service 2>/dev/null; then
         return 0
     fi
-    # 2) aktywny wolumen dm-crypt
-    if command -v dmsetup >/dev/null 2>&1 && dmsetup status 2>/dev/null | grep -q 'crypt'; then
-        return 0
-    fi
-    # 3) urządzenie typu crypt w drzewie blokowym
-    if command -v lsblk >/dev/null 2>&1 && lsblk -rno TYPE 2>/dev/null | grep -qx 'crypt'; then
-        return 0
-    fi
-    return 1
-}
-
-# Nazwa aktywnego menedżera wyświetlania (gdm/gdm3/sddm/lightdm) lub pusta.
-detect_dm() {
-    if [ -L /etc/systemd/system/display-manager.service ]; then
-        basename "$(readlink -f /etc/systemd/system/display-manager.service)" .service 2>/dev/null
-    fi
+    sudo systemctl enable ly@tty1.service 2>/dev/null || warn "Nie udało się włączyć ly@tty1.service"
+    sudo systemctl disable getty@tty1.service 2>/dev/null || true
 }
 
 # --- Profil (zapis wyboru, używa też update.sh) ------------------------------
@@ -107,6 +94,10 @@ group_selected() {
 # --- Usługi systemowe po instalacji (wspólne) --------------------------------
 
 post_install_services() {
+    # ly (DM dla i3) — konfiguracja usługi
+    if pkg_installed ly; then
+        enable_ly
+    fi
     # NetworkManager
     if pkg_installed network-manager; then
         sudo systemctl enable --now NetworkManager 2>/dev/null || true

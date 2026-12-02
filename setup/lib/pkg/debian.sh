@@ -4,8 +4,9 @@
 declare -gA PKG_MAP=(
     [build-tools]=build-essential
     [i3-wm]=i3
-    [xorg-init]=xinit
     [xorg-server]=xserver-xorg
+    [xorg-xauth]=xauth
+    # ly: brak w repozytoriach — pomijany (distro_install warn); do ręcznej budowy patrz README ly
     [lm-sensors]=lm-sensors
     [network-manager]=network-manager
     [network-manager-applet]=network-manager-gnome

@@ -21,7 +21,9 @@ GROUP_CORE=(
 
 GROUP_WM_I3=(
     i3-wm i3blocks i3lock
-    xorg-init xorg-server
+    xorg-server
+    # logowanie: ly (TUI DM) + xorg-xauth (wymagane dla sesji X11)
+    ly xorg-xauth
     rofi feh dunst maim xclip xdotool redshift
     polybar
     ddcutil lm-sensors smartmontools

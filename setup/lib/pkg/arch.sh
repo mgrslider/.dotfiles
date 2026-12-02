@@ -7,8 +7,10 @@
 declare -gA PKG_MAP=(
     [build-tools]=base-devel
     [i3-wm]=i3-wm
-    [xorg-init]=xorg-xinit
     [xorg-server]=xorg-server
+    # ly: TUI DM w repo [extra]; xorg-xauth wymagany dla sesji X11
+    [ly]=ly
+    [xorg-xauth]=xorg-xauth
     [lm-sensors]=lm_sensors
     [network-manager]=networkmanager
     [network-manager-applet]=network-manager-applet

@@ -10,9 +10,9 @@ set -euo pipefail
 #   ./system-setup.sh --profile i3 --with docker,backup --without audio
 #   ./system-setup.sh --list                   # pokaż komponenty
 #   ./system-setup.sh --dry-run                # pokaż plan, nic nie wykonuj
-#   ./system-setup.sh [1|2|3|4] [opcje]        # pojedynczy krok
+#   ./system-setup.sh [1|2] [opcje]            # pojedynczy krok
 #
-# Kroki: 1=pakiety 2=dotfiles 3=stow 4=logowanie, all=wszystko
+# Kroki: 1=pakiety 2=dotfiles, all=wszystko
 
 MARKER="$HOME/.system_setup"
 SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,7 +45,7 @@ parse_args() {
             --list)     LIST_ONLY=true; shift ;;
             --dry-run)  DRY_RUN=true; shift ;;
             -h|--help)  usage ;;
-            1|2|3|4|all) STEP="$1"; shift ;;
+            1|2|all) STEP="$1"; shift ;;
             *) die "Nieznany argument: $1 (użyj --help)" ;;
         esac
     done
@@ -125,9 +125,9 @@ list_components() {
 
 step1_packages() {
     if $DRY_RUN; then
-        log "[1/4] Instalacja pakietów ($DISTRO, profil: $PROFILE) — DRY-RUN"
+        log "[1/2] Instalacja pakietów ($DISTRO, profil: $PROFILE) — DRY-RUN"
     else
-        log "[1/4] Instalacja pakietów ($DISTRO, profil: $PROFILE)"
+        log "[1/2] Instalacja pakietów ($DISTRO, profil: $PROFILE)"
     fi
     local g p
     for g in $SELECTED; do
@@ -140,76 +140,14 @@ step1_packages() {
     log "Zainstalowane komponenty:$_INSTALLED_PKGS"
 }
 
-step2_fetch_dotfiles() {
-    if $DRY_RUN; then
-        log "[dry-run] pomijam: git clone/pull dotfiles"
-        return 0
-    fi
-    log "==> [2/4] Pobieranie dotfiles"
-    if [ -d "$HOME/.dotfiles" ]; then
-        git -C "$HOME/.dotfiles" pull --ff-only
-    else
-        git clone https://github.com/mgrslider/.dotfiles.git "$HOME/.dotfiles"
-    fi
-}
 
-step3_install_dotfiles() {
+step2_install_dotfiles() {
     if $DRY_RUN; then
         log "[dry-run] uruchomiłby: ./update.sh (stow + usługi)"
         return 0
     fi
-    log "==> [3/4] Instalacja dotfiles (stow)"
+    log "==> [2/2] Instalacja dotfiles (stow)"
     (cd "$HOME/.dotfiles" && ./update.sh)
-}
-
-# --- Logowanie (krok 4) ------------------------------------------------------
-
-setup_autologin_gdm() {
-    local user conf
-    user="$(id -un)"
-    conf=/etc/gdm/custom.conf
-    [ "$(detect_dm)" = "gdm3" ] && conf=/etc/gdm3/custom.conf
-    log "Włączam autologin GDM dla '$user' w $conf (LUKS wykryty — hasło podawane przy odszyfrowaniu dysku)"
-    sudo mkdir -p "$(dirname "$conf")"
-    sudo touch "$conf"
-    # idempotentnie: usuń stare wpisy i dopisz nowe
-    sudo sed -i '/^AutomaticLoginEnable/d; /^AutomaticLogin=/d' "$conf"
-    printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=%s\n' "$user" | sudo tee -a "$conf" >/dev/null
-}
-
-step4_login_fixes() {
-    log "[4/4] Poprawki do logowania (profil: $PROFILE)"
-    local dm
-    dm="$(detect_dm)"
-    if [ "$PROFILE" = "i3" ]; then
-        # i3: konsolowe logowanie + startx (bez DM)
-        if [ -n "$dm" ]; then
-            log "Wyłączam DM: $dm"
-            sudo systemctl disable "$dm" || true
-        fi
-        sudo systemctl set-default multi-user.target
-        if $DRY_RUN; then
-            log "[dry-run] utworzyłby ~/.xinitrc z 'exec i3'"
-        else
-            echo "exec i3" > "$HOME/.xinitrc"
-        fi
-    elif [ -n "$dm" ]; then
-        # DE (GNOME itp.): zostaw DM + graficzny boot, autologin tylko przy szyfrowaniu dysku.
-        # Reguła: LUKS obecny -> autologin OK (hasło podajemy wcześniej przy
-        # odszyfrowaniu dysku); bez szyfrowania hasło logowania jest jedyną
-        # bramą -> zostawiamy standardowe logowanie.
-        sudo systemctl set-default graphical.target
-        log "Boot graficzny (graphical.target), DM: $dm"
-        if has_luks; then
-            setup_autologin_gdm
-        else
-            log "Brak szyfrowania dysku (LUKS) — nie włączam autologinu, zostawiam logowanie hasłem"
-        fi
-    else
-        # minimal/serwer: bez graficznego logowania
-        log "Brak DM — ustawiam multi-user.target"
-        sudo systemctl set-default multi-user.target
-    fi
 }
 
 # --- Uruchamianie -------------------------------------------------------------
@@ -218,13 +156,11 @@ run_all() {
     local selection="profil=$PROFILE komponenty=$SELECTED"
     if ! $DRY_RUN && [ -f "$MARKER" ] && grep -qF "$selection" "$MARKER"; then
         echo "Skrypt już wykonany dla tego wyboru ($selection)."
-        echo "Usuń $MARKER aby powtórzyć, lub uruchom pojedynczy krok: $0 <1|2|3|4>"
+        echo "Usuń $MARKER aby powtórzyć, lub uruchom pojedynczy krok: $0 <1|2>"
         exit 0
     fi
     step1_packages
-    step2_fetch_dotfiles
-    step3_install_dotfiles
-    step4_login_fixes
+    step2_install_dotfiles
     if $DRY_RUN; then
         log "[dry-run] pomijam zapis markera $MARKER"
     else
@@ -246,7 +182,7 @@ main() {
     if [ -n "$PROFILE" ]; then
         resolve_profile
     elif load_profile && [ -n "$PROFILE" ]; then
-        # brak --profile, ale jest zapisany profil (np. kroki 1-4 po instalacji) — użyj go
+        # brak --profile, ale jest zapisany profil (np. kroki 1-2 po instalacji) — użyj go
         SELECTED=""
         add_components "$(echo "$COMPONENTS" | tr ',' ' ')"
         log "Używam zapisanego profilu: $PROFILE (komponenty:$SELECTED)"
@@ -265,9 +201,7 @@ main() {
 
     case "$STEP" in
         1)    step1_packages ;;
-        2)    step2_fetch_dotfiles ;;
-        3)    step3_install_dotfiles ;;
-        4)    step4_login_fixes ;;
+        2)    step2_install_dotfiles ;;
         all)  run_all ;;
     esac
 }

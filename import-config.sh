@@ -160,7 +160,7 @@ done
 
 for s in "${SECTIONS[@]}"; do
     if [ "${DO[$s]}" = 1 ]; then
-        "sec_$s"
+        "sec_${s//-/_}"
     else
         echo "  -> $s: pomijam (nie wybrano)"
     fi

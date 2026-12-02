@@ -1,30 +1,30 @@
 #!/bin/bash
 set -e
 
+# update.sh — stow dotfiles do $HOME z backupem kolidujących plików.
+#
+# Użycie: ./update.sh [arch|fedora]
+#   Z argumentem czyta setup/packages-<dystrybucja>.txt (zaznaczone pakiety):
+#     pakiet i3-wm (arch) / i3 (fedora) → stowuje folder 'i3', inaczej czyści linki
+#     pakiet onedrive lub borg         → stowuje 'backup' + timer onedrive, inaczej czyści
+#   Bez argumentu stowuje wszystkie pakiety.
+
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DOTFILES_DIR"
 
 BACKUP_DIR="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
 
-# Profil zapisany przez system-setup.sh (opcjonalny)
-PROFILE=""
-COMPONENTS=""
-if [ -f "$HOME/.config/dotfiles/profile" ]; then
-    while IFS='=' read -r k v; do
-        case "$k" in
-            profile)    PROFILE="$v" ;;
-            components) COMPONENTS="$v" ;;
-        esac
-    done < "$HOME/.config/dotfiles/profile"
+PKG_FILE=""
+if [ -n "${1:-}" ]; then
+    PKG_FILE="setup/packages-$1.txt"
+    [ -f "$PKG_FILE" ] || { echo "[!] Brak pliku pakietów: $PKG_FILE"; exit 1; }
+    echo "Pakiety z $PKG_FILE:"
 fi
 
-# komponent stowowany tylko, gdy wybrany w profilu (np. backup)
-component_selected() {
-    echo ",$COMPONENTS," | grep -q ",$1,"
-}
+# czy pakiet jest zaznaczony na liście (brak listy = zawsze tak → stowuj wszystko)
+want()      { [ -z "$PKG_FILE" ] && return 0; grep -vE '^[[:space:]]*(#|$)' "$PKG_FILE" | grep -qx "$1"; }
+want_i3()   { [ -z "$PKG_FILE" ] && return 0; grep -vE '^[[:space:]]*(#|$)' "$PKG_FILE" | grep -qxE 'i3(-wm)?'; }
 
-# foldery stow: wszystkie katalogi poza ukrytymi, skryptami i setupem.
-# 'scripts' to wewnętrzny symlink do bin/.local/bin — NIE jest pakietem stow.
 STOW_FOLDERS="$(find . -maxdepth 1 -mindepth 1 -type d \
     -not -path './.*' \
     -not -name 'scripts' \
@@ -32,16 +32,13 @@ STOW_FOLDERS="$(find . -maxdepth 1 -mindepth 1 -type d \
     -printf '%f\n')"
 
 for folder in $STOW_FOLDERS; do
-    # profile-aware: pomijaj pakiety niezgodne z wybranym środowiskiem.
-    # Przy pomijaniu ODINSTALUJ stare linki (stow -D) — inaczej po zmianie
-    # profilu (np. i3 -> gnome) zostają resztki poprzedniego środowiska.
-    if [ -n "$PROFILE" ]; then
-        case "$folder" in
-            i3)       [ "$PROFILE" = "i3" ]      || { stow -D -t "$HOME" "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (profil=$PROFILE)"; continue; } ;;
-            de-gnome) [ "$PROFILE" = "gnome" ]   || { stow -D -t "$HOME" "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (profil=$PROFILE)"; continue; } ;;
-            backup)   component_selected backup || { stow -D "$folder" 2>/dev/null || true; systemctl --user disable --now onedrive.timer 2>/dev/null || true; echo "Pomijam + czyszczę linki i timer: backup (nie wybrany)"; continue; } ;;
-        esac
-    fi
+    # pakiet nieobecny na liście = wyczyść stare linki i pomiń (inaczej zostają
+    # resztki poprzedniego środowiska)
+    case "$folder" in
+        i3)     want_i3                      || { stow -D -t "$HOME" "$folder" 2>/dev/null || true; echo "Pomijam + czyszczę linki: $folder (brak i3 na liście)"; continue; } ;;
+        backup) want onedrive || want borg   || { stow -D -t "$HOME" "$folder" 2>/dev/null || true; systemctl --user disable --now onedrive.timer 2>/dev/null || true; echo "Pomijam + czyszczę linki i timer: backup (brak onedrive/borg na liście)"; continue; } ;;
+    esac
+
     # znajdź kolidujące pliki (symulacja) — cel jawny: $HOME (skrypt może być
     # odpalany też z udostępnienia 9p, wtedy katalog nadrzędny to /mnt)
     conflicts="$(stow --simulate -t "$HOME" "$folder" 2>&1 \

@@ -6,7 +6,7 @@ set -euo pipefail
 # zaczyna od czystej maszyny, bazowy obraz nigdy się nie zmienia.
 #
 # Użycie:
-#   ./setup/test-vm.sh up <arch|fedora|debian|ubuntu>     # świeża VM (nowy dysk) + okno qemu
+#   ./setup/test-vm.sh up <arch|fedora>                   # świeża VM (nowy dysk) + okno qemu
 #   ./setup/test-vm.sh start <dystrybucja>                # qemu na ISTNIEJĄCYM dysku (podgląd bez resetu)
 #   ./setup/test-vm.sh ssh <dystrybucja>                  # ssh do działającej VM
 #   ./setup/test-vm.sh view <dystrybucja>                 # okno z obrazem VM (VNC) — po BACKGROUND=1
@@ -38,16 +38,14 @@ QEMU_DISPLAY="${QEMU_DISPLAY:-gtk}"   # nie DISPLAY — to zmienna X11 hosta (:0
 # true = qemu w tle (-daemonize + VNC, okno można zamykać) — to DOMYŚLNY tryb;
 # tryb pierwszoplanowy z oknem gtk: BACKGROUND=0
 BACKGROUND="${BACKGROUND:-true}"
-SSH_PORT_BASE=2222    # arch=22221 fedora=22222 debian=22223 ubuntu=22224
+SSH_PORT_BASE=2222    # arch=22221 fedora=22222
 
 declare -A IMAGE_URL=(
     [arch]="https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2"
-    [debian]="https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-generic-amd64.qcow2"
-    [ubuntu]="https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
     # Fedora: nazwa pliku zmienia się z każdym wydaniem — wykrywana dynamicznie (patrz image_url)
 )
-declare -A DISK_SIZE=( [arch]=10G [debian]=10G [ubuntu]=20G [fedora]=20G )
-declare -A PORT_OFFSET=( [arch]=1 [fedora]=2 [debian]=3 [ubuntu]=4 )
+declare -A DISK_SIZE=( [arch]=10G [fedora]=20G )
+declare -A PORT_OFFSET=( [arch]=1 [fedora]=2 )
 
 die() { echo "[!] $*" >&2; exit 1; }
 ssh_port() { echo "$((SSH_PORT_BASE * 10 + ${PORT_OFFSET[$1]}))"; }
@@ -167,7 +165,7 @@ launch_qemu() {
         echo "==> Start VM: $distro (ssh: port $(ssh_port "$distro"), user: test)"
         echo "    UWAGA: zamknięcie tego okna = wyłączenie VM (tło jest domyślne: BACKGROUND=1)"
         echo "    w VM: dotfiles pod /mnt/host, np.:"
-        echo "      /mnt/host/system-setup.sh --profile i3 --dry-run"
+        echo "      pkg-picker arch && /mnt/host/setup-arch.sh packages --dry-run"
         echo "    (gotowość ssh trwa ~30-60 s; klucz: $VM_DIR/test_key)"
     fi
 
@@ -184,7 +182,7 @@ launch_qemu() {
 # świeża maszyna: nowy dysk (backing file) + seed + qemu z oknem
 cmd_up() {
     local distro="${1:-}"
-    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 up <arch|fedora|debian|ubuntu>"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 up <arch|fedora>"
     mkdir -p "$VM_DIR"
 
     make_disk "$distro"
@@ -195,7 +193,7 @@ cmd_up() {
 # kontynuacja: qemu na istniejącym dysku, bez utraty stanu (np. po reboocie VM)
 cmd_start() {
     local distro="${1:-}"
-    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 start <arch|fedora|debian|ubuntu>"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 start <arch|fedora>"
     mkdir -p "$VM_DIR"
 
     if [ ! -f "$(disk_path "$distro")" ]; then
@@ -208,7 +206,7 @@ cmd_start() {
 
 cmd_ssh() {
     local distro="${1:-}"
-    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 ssh <arch|fedora|debian|ubuntu> [komenda]"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 ssh <arch|fedora> [komenda]"
     shift
     # dodatkowe argumenty = komenda do wykonania w VM, np.:
     #   ./setup/test-vm.sh ssh fedora 'echo test:test123 | sudo chpasswd'
@@ -218,7 +216,7 @@ cmd_ssh() {
 
 cmd_clean() {
     local distro="${1:-}"
-    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 clean <arch|fedora|debian|ubuntu>"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 clean <arch|fedora>"
     rm -f "$(disk_path "$distro")"
     echo "==> Wyczyszczono: $distro (obraz bazowy został — 'up' da czystą VM)"
 }
@@ -226,7 +224,7 @@ cmd_clean() {
 # okno z obrazem działającej VM (VNC na localhost) — po BACKGROUND=1
 cmd_view() {
     local distro="${1:-}"
-    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 view <arch|fedora|debian|ubuntu>"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 view <arch|fedora>"
     local port=$(vnc_port "$distro")
     if ! ssh -i "$VM_DIR/test_key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=3 -p "$(ssh_port "$distro")" test@localhost true 2>/dev/null; then
@@ -247,7 +245,7 @@ cmd_view() {
 # wyłącz VM działającą w tle
 cmd_stop() {
     local distro="${1:-}"
-    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 stop <arch|fedora|debian|ubuntu>"
+    [ -n "$distro" ] && [ -n "${PORT_OFFSET[$distro]:-}" ] || die "Użycie: $0 stop <arch|fedora>"
     local pids
     pids=$(pgrep -f "qemu-system.*$(basename "$(disk_path "$distro")")" || true)
     [ -z "$pids" ] && { echo "==> VM '$distro' nie działa"; return 0; }
@@ -259,7 +257,7 @@ cmd_stop() {
 cmd_list() {
     echo "Katalog: $VM_DIR"
     local d f
-    for d in arch fedora debian ubuntu; do
+    for d in arch fedora; do
         f="$VM_DIR/$(basename "$(image_url "$d" 2>/dev/null || echo x)")"
         local img="brak"; [ -f "$f" ] && img="jest"
         local disk="—"; [ -f "$(disk_path "$d")" ] && disk="działa/zaśmiecony"

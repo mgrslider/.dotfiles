@@ -1,40 +1,49 @@
 #!/bin/bash
 set -e
 
+# Import danych z zaszyfrowanego archiwum (export-config.sh).
+# Sekcje opcjonalne — pytania na starcie (thunderbird domyślnie NIE);
+# sekcja jest też pomijana, gdy w archiwum jej nie ma.
+#
+# Użycie: ./import-config.sh backup_XXXXXXXX.tar.gpg [--yes]
+#
 # NIE uruchamiaj przez sudo — dane wracają do $HOME zwykłego usera, a sudo
 # skrypt wywołuje sam (tylko do zapisu w /etc/*).
-[ "$(id -u)" -eq 0 ] && { echo "BŁĄD: uruchom jako zwykły użytkownik, BEZ sudo (skrypt sam używa sudo do /etc/*)"; exit 1; }
+[ "$(id -u)" -eq 0 ] && { echo "BŁĄD: uruchom jako zwykły użytkownik, BEZ sudo"; exit 1; }
 
-FILE="$1"
+FILE=""
+for a in "$@"; do
+    case "$a" in
+        --yes) YES_ALL=true ;;
+        *) FILE="$a" ;;
+    esac
+done
 if [ -z "$FILE" ]; then
-  echo "Użycie: ./import-config.sh backup_XXXXXXXX.tar.gpg"
-  exit 1
+    echo "Użycie: ./import-config.sh backup_XXXXXXXX.tar.gpg [--yes]"
+    exit 1
 fi
 
-# zależności — dociągamy każdą brakującą osobno (pv/gpg/tar mogą już być,
-# ale acl z setfacl często nie)
-if ! command -v pv &>/dev/null || ! command -v gpg &>/dev/null || ! command -v tar &>/dev/null || ! command -v setfacl &>/dev/null; then
-  if command -v dnf &>/dev/null; then
-    sudo dnf install -y pv gnupg2 tar acl
-  elif command -v apt &>/dev/null; then
-    sudo apt update && sudo apt install -y pv gnupg tar acl
-  elif command -v pacman &>/dev/null; then
-    sudo pacman -S --needed --noconfirm pv gnupg tar acl
-  else
-    echo "Nieznany menedżer pakietów"; exit 1
-  fi
+# zależności (arch/fedora) — dociągamy brakujące (acl z setfacl często nieobecne)
+if ! command -v pv >/dev/null || ! command -v gpg >/dev/null || ! command -v tar >/dev/null || ! command -v setfacl >/dev/null; then
+    if command -v pacman >/dev/null; then
+        sudo pacman -S --needed --noconfirm pv gnupg tar acl
+    elif command -v dnf >/dev/null; then
+        sudo dnf install -y pv gnupg2 tar acl
+    else
+        echo "Zainstaluj ręcznie: pv, gnupg, tar, acl"; exit 1
+    fi
 fi
-if ! command -v setfacl &>/dev/null; then
-  echo "[!] Brak setfacl — sekcje ACL zostaną pominięte (zainstaluj pakiet acl)"
+if ! command -v setfacl >/dev/null; then
+    echo "[!] Brak setfacl — sekcje ACL zostaną pominięte (zainstaluj pakiet acl)"
 fi
 
 copy_item() {
-  local src=$1 dst=$2 label=$3
-  [ -e "$src" ] || { echo "  -> $label: pomijam (brak $src)"; return 0; }
-  local size=$(du -sb "$src" 2>/dev/null | cut -f1)
-  echo "  -> $label ($(du -sh "$src" | cut -f1))"
-  mkdir -p "$dst"
-  tar -C "$src" -cf - . | pv -s "$size" | tar -C "$dst" -xf -
+    local src=$1 dst=$2 label=$3
+    [ -e "$src" ] || { echo "  -> $label: pomijam (brak $src)"; return 0; }
+    local size=$(du -sb "$src" 2>/dev/null | cut -f1)
+    echo "  -> $label ($(du -sh "$src" | cut -f1))"
+    mkdir -p "$dst"
+    tar -C "$src" -cf - . | pv -s "$size" | tar -C "$dst" -xf -
 }
 
 RESTORE_DIR=~/backup_restore
@@ -43,105 +52,124 @@ mkdir -p "$RESTORE_DIR"
 read -s -p "Podaj hasło do archiwum: " PASS; echo
 SIZE=$(stat -c%s "$FILE")
 gpg --batch --yes --passphrase-fd 3 -d "$FILE" 3<<<"$PASS" \
-  | pv -s "$SIZE" \
-  | tar -x -C "$RESTORE_DIR"
+    | pv -s "$SIZE" \
+    | tar -x -C "$RESTORE_DIR"
 unset PASS
 
-# SSH (opcjonalnie — tylko jeśli jest w archiwum)
-if [ -d "$RESTORE_DIR/ssh" ]; then
-  cp -r "$RESTORE_DIR/ssh" ~/.ssh
-  chmod 700 ~/.ssh
-  chmod 600 ~/.ssh/* 2>/dev/null || true
-  chmod 644 ~/.ssh/*.pub 2>/dev/null || true
-else
-  echo "  -> ssh: pomijam (brak w archiwum)"
-fi
-# Fix remote dla .dotfiles
-if [ -d ~/.dotfiles/.git ]; then
-  git -C ~/.dotfiles remote set-url origin git@github.com:mgrslider/.dotfiles.git
-fi
+# --- sekcje -----------------------------------------------------------------------
+sec_git_credentials() {
+    if [ -f "$RESTORE_DIR/my-git-credentials" ]; then
+        cp "$RESTORE_DIR/my-git-credentials" ~/.my-git-credentials
+        chmod 600 ~/.my-git-credentials
+    else
+        echo "  -> my-git-credentials: pomijam (brak w archiwum)"
+    fi
+}
 
-# OpenVPN (opcjonalnie)
-if [ -d "$RESTORE_DIR/openvpn" ]; then
-  sudo mkdir -p /etc/openvpn
-  sudo cp -r "$RESTORE_DIR/openvpn/." /etc/openvpn/
-  if command -v setfacl &>/dev/null; then
-    sudo setfacl -m u:$USER:rx /etc/openvpn/client/
-  fi
-  # setup sudoers dla vpns (nazwa neutralna środowiskowo — nie openvpn-i3)
-  echo "$USER ALL=(root) NOPASSWD: /usr/bin/systemctl start openvpn-client@*, /usr/bin/systemctl stop openvpn-client@*, /usr/bin/ls /etc/openvpn/client/" | sudo tee /etc/sudoers.d/openvpn-user > /dev/null
-  sudo chmod 440 /etc/sudoers.d/openvpn-user
-  sudo visudo -c
-else
-  echo "  -> openvpn: pomijam (brak w archiwum)"
-fi
+sec_ssh() {
+    if [ -d "$RESTORE_DIR/ssh" ]; then
+        cp -r "$RESTORE_DIR/ssh" ~/.ssh
+        chmod 700 ~/.ssh
+        chmod 600 ~/.ssh/* 2>/dev/null || true
+        chmod 644 ~/.ssh/*.pub 2>/dev/null || true
+    else
+        echo "  -> ssh: pomijam (brak w archiwum)"
+    fi
+}
 
-# Thunderbird (opcjonalnie)
-if [ -d "$RESTORE_DIR/thunderbird" ]; then
-  copy_item "$RESTORE_DIR/thunderbird" ~/.thunderbird "thunderbird"
-else
-  echo "  -> thunderbird: pomijam (brak w archiwum)"
-fi
+sec_openvpn() {
+    if [ -d "$RESTORE_DIR/openvpn" ]; then
+        sudo mkdir -p /etc/openvpn
+        sudo cp -r "$RESTORE_DIR/openvpn/." /etc/openvpn/
+        if command -v setfacl >/dev/null; then
+            sudo setfacl -m u:$USER:rx /etc/openvpn/client/
+        fi
+        # setup sudoers dla vpns (nazwa neutralna środowiskowo — nie openvpn-i3)
+        echo "$USER ALL=(root) NOPASSWD: /usr/bin/systemctl start openvpn-client@*, /usr/bin/systemctl stop openvpn-client@*, /usr/bin/ls /etc/openvpn/client/" | sudo tee /etc/sudoers.d/openvpn-user > /dev/null
+        sudo chmod 440 /etc/sudoers.d/openvpn-user
+        sudo visudo -c
+    else
+        echo "  -> openvpn: pomijam (brak w archiwum)"
+    fi
+}
 
-# Firefox (opcjonalnie) — hasła, zakładki i rozszerzenia siedzą w profilu,
-# więc po przywróceniu nie trzeba nic konfigurować ani logować się ponownie.
+sec_thunderbird() {
+    if [ -d "$RESTORE_DIR/thunderbird" ]; then
+        copy_item "$RESTORE_DIR/thunderbird" ~/.thunderbird "thunderbird"
+    else
+        echo "  -> thunderbird: pomijam (brak w archiwum)"
+    fi
+}
+
+# Firefox — hasła, zakładki i rozszerzenia siedzą w profilu, więc po przywróceniu
+# nie trzeba nic konfigurować ani logować się ponownie.
 # Profil NIGDY nie idzie do stow/repo — tylko przez ten szyfrowany import.
-if ls -d "$RESTORE_DIR"/firefox-* >/dev/null 2>&1; then
-  if pgrep -x firefox >/dev/null 2>&1 || pgrep -x firefox-esr >/dev/null 2>&1; then
-    echo "BŁĄD: Firefox jest uruchomiony — zamknij go i uruchom import ponownie (inaczej profil może się uszkodzić)"
-    exit 1
-  fi
-fi
-if [ -d "$RESTORE_DIR/firefox-xdg" ]; then
-  copy_item "$RESTORE_DIR/firefox-xdg" ~/.config/mozilla "firefox (~/.config/mozilla)"
-else
-  echo "  -> firefox: pomijam (brak w archiwum)"
-fi
-if [ -d "$RESTORE_DIR/firefox-snap-xdg" ]; then
-  mkdir -p ~/snap/firefox/common/.config
-  copy_item "$RESTORE_DIR/firefox-snap-xdg" ~/snap/firefox/common/.config/mozilla "firefox (snap)"
-else
-  echo "  -> firefox (snap): pomijam (brak w archiwum)"
-fi
-# Firefox jako snap nie widzi profili poza ~/snap — gdy system ma snapa,
-# zdubluj przywrócony profil do katalogu snapa
-if snap list firefox >/dev/null 2>&1 && [ -d ~/.config/mozilla ] \
-   && [ ! -d ~/snap/firefox/common/.config/mozilla ]; then
-  mkdir -p ~/snap/firefox/common/.config
-  copy_item ~/.config/mozilla ~/snap/firefox/common/.config/mozilla "firefox (kopia do snapa)"
-fi
+sec_firefox() {
+    if ! [ -d "$RESTORE_DIR/firefox-xdg" ]; then
+        echo "  -> firefox: pomijam (brak w archiwum)"
+        return 0
+    fi
+    if pgrep -x firefox >/dev/null 2>&1 || pgrep -x firefox-esr >/dev/null 2>&1; then
+        echo "BŁĄD: Firefox jest uruchomiony — zamknij go i uruchom import ponownie"
+        exit 1
+    fi
+    copy_item "$RESTORE_DIR/firefox-xdg" ~/.config/mozilla "firefox (~/.config/mozilla)"
+}
 
-# git-credentials (opcjonalnie)
-if [ -f "$RESTORE_DIR/my-git-credentials" ]; then
-  cp "$RESTORE_DIR/my-git-credentials" ~/.my-git-credentials
-  chmod 600 ~/.my-git-credentials
-else
-  echo "  -> my-git-credentials: pomijam (brak w archiwum)"
-fi
+sec_hosts()    { [ -f "$RESTORE_DIR/hosts" ]    && sudo cp "$RESTORE_DIR/hosts"    /etc/hosts; }
+sec_crypttab() { [ -f "$RESTORE_DIR/crypttab" ] && sudo cp "$RESTORE_DIR/crypttab" /etc/crypttab; }
 
-# hosts / fstab / crypttab / luks-keys (opcjonalne — tylko gdy system ich używa)
-if [ -f "$RESTORE_DIR/hosts" ]; then
-  sudo cp "$RESTORE_DIR/hosts" /etc/hosts
-fi
+sec_fstab() {
+    if [ -f "$RESTORE_DIR/fstab_snippet" ]; then
+        sudo tee -a /etc/fstab < "$RESTORE_DIR/fstab_snippet" > /dev/null
+        sudo systemctl daemon-reload
+        sudo mount -a && echo "OK — montowanie działa." \
+            || echo "BŁĄD montowania — sprawdź /etc/fstab!"
+    else
+        echo "  -> fstab_snippet: pomijam (brak w archiwum)"
+    fi
+}
 
-if [ -f "$RESTORE_DIR/crypttab" ]; then
-  sudo cp "$RESTORE_DIR/crypttab" /etc/crypttab
-fi
+sec_luks_keys() {
+    if [ -d "$RESTORE_DIR/luks-keys" ]; then
+        sudo mkdir -p /etc/luks-keys
+        sudo cp -r "$RESTORE_DIR/luks-keys/." /etc/luks-keys/
+    else
+        echo "  -> luks-keys: pomijam (brak w archiwum)"
+    fi
+}
 
-if [ -f "$RESTORE_DIR/fstab_snippet" ]; then
-  sudo tee -a /etc/fstab < "$RESTORE_DIR/fstab_snippet" > /dev/null
-fi
+# --- wybór sekcji -------------------------------------------------------------------
+SECTIONS=(git-credentials ssh openvpn hosts fstab crypttab luks-keys thunderbird firefox)
 
-if [ -d "$RESTORE_DIR/luks-keys" ]; then
-  sudo mkdir -p /etc/luks-keys
-  sudo cp -r "$RESTORE_DIR/luks-keys/." /etc/luks-keys/
-fi
+echo "Sekcje do importu:"
+declare -A DO=()
+for s in "${SECTIONS[@]}"; do
+    if $YES_ALL; then
+        DO[$s]=1
+        [ "$s" = "thunderbird" ] && DO[$s]=0      # domyślnie NIE
+        continue
+    fi
+    if [ "$s" = "thunderbird" ]; then
+        read -rp "  $s [t/N]: " a; a="${a:-n}"
+    else
+        read -rp "  $s [T/n]: " a; a="${a:-t}"
+    fi
+    [[ "$a" == [Tt]* ]] && DO[$s]=1 || DO[$s]=0
+done
 
-# weryfikacja fstab (tylko gdy coś przywrócono)
-if [ -f "$RESTORE_DIR/fstab_snippet" ]; then
-  sudo systemctl daemon-reload
-  sudo mount -a && echo "OK — montowanie działa." || echo "BŁĄD montowania — sprawdź /etc/fstab!"
+for s in "${SECTIONS[@]}"; do
+    if [ "${DO[$s]}" = 1 ]; then
+        "sec_$s"
+    else
+        echo "  -> $s: pomijam (nie wybrano)"
+    fi
+done
+
+# Fix remote dla .dotfiles (jeśli repo już sklonowane)
+if [ -d ~/.dotfiles/.git ]; then
+    git -C ~/.dotfiles remote set-url origin git@github.com:mgrslider/.dotfiles.git
 fi
 
 rm -rf "$RESTORE_DIR"
-echo "Przywrócono."
+echo "Przywrócono. Dalej: setup-<dystrybucja>.sh all"

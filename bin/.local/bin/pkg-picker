@@ -1,0 +1,137 @@
+#!/bin/bash
+set -euo pipefail
+
+# pkg-picker — zaznaczanie pakietów w setup/packages-<dystrybucja>.txt.
+#
+# Użycie:
+#   pkg-picker arch|fedora              # edytor listy
+#   pkg-picker arch|fedora --suggest    # pokaż zainstalowane, których nie ma na liście
+#
+# Edytor: numer (lub numery po spacji) = przełącz i odśwież widok,
+#         Enter = zapisz i zakończ, Ctrl-C = zakończ BEZ zapisu.
+# --suggest: numerami wybierasz pakiety do dopisania jako zaznaczone.
+# Format pliku: zaznaczony pakiet = zwykły wiersz, odznaczony = '#' tuż przed
+# nazwą (bez spacji, np. #steam). Komentarze ('# ') tylko w nagłówku.
+
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+DOTFILES="$(cd "$(dirname "$SELF")/../../.." && pwd)"
+DISTRO="${1:-}"
+case "$DISTRO" in arch|fedora) ;; *) echo "Użycie: pkg-picker arch|fedora [--suggest]"; exit 1 ;; esac
+MODE="${2:-}"
+PKG_FILE="$DOTFILES/setup/packages-$DISTRO.txt"
+[ -f "$PKG_FILE" ] || { echo "Brak: $PKG_FILE"; exit 1; }
+
+trap 'echo; echo "==> Przerwano — bez zapisu"; exit 130' INT
+
+# zainstalowane pakiety (nazwy dystrybucji)
+installed() {
+    case "$DISTRO" in
+        arch)   pacman -Qeq ;;
+        fedora) dnf repoquery --userinstalled --qf '%{name}\n' 2>/dev/null || rpm -qa --qf '%{NAME}\n' ;;
+    esac
+}
+
+# --- wczytanie: nagłówek ('# ') + wpisy (pakiet lub '#pakiet') -----------------------
+HEADER=(); NAMES=(); ON=()
+in_header=true
+while IFS= read -r l; do
+    if $in_header; then
+        if [[ "$l" == "#"* && "$l" != "# "* && "$l" != "#" ]]; then
+            in_header=false                       # pierwszy '#pakiet'
+        elif [[ "$l" != "#"* ]]; then
+            in_header=false                       # pierwszy pakiet
+        else
+            HEADER+=("$l")
+            continue
+        fi
+    fi
+    [[ "$l" =~ ^[[:space:]]*$ ]] && continue      # puste linie pomijamy
+    if [[ "$l" == "#"* ]]; then
+        NAMES+=("${l#\#}"); ON+=(0)
+    else
+        NAMES+=("$l"); ON+=(1)
+    fi
+done < "$PKG_FILE"
+
+# --- zapis ----------------------------------------------------------------------------
+write_file() {
+    local n=0
+    {
+        for l in "${HEADER[@]}"; do echo "$l"; done
+        echo
+        local i=0 name
+        for name in "${NAMES[@]}"; do
+            if (( ON[i] )); then echo "$name"; else echo "#$name"; fi
+            i=$((i + 1))
+        done
+    } > "$PKG_FILE"
+    for v in "${ON[@]}"; do n=$((n + v)); done
+    echo "==> Zapisano: $PKG_FILE (zaznaczonych: $n / ${#NAMES[@]})"
+}
+
+# --- tryb --suggest: zainstalowane, nieobecne na liście -------------------------------
+if [ "$MODE" = "--suggest" ]; then
+    covered=" ${NAMES[*]} "
+    cands=(); seen=""
+    for p in $(installed); do
+        [[ " $covered " == *" $p "* ]] || [[ "$seen" == *"|$p|" ]] && continue
+        seen="$seen|$p|"
+        cands+=("$p")
+    done
+    if [ ${#cands[@]} -eq 0 ]; then
+        echo "Wszystkie zainstalowane pakiety są na liście."
+        exit 0
+    fi
+    echo "Zainstalowane w systemie, a nieobecne na liście (numer = dopisz jako zaznaczony):"
+    local_i=1
+    for p in "${cands[@]}"; do
+        printf "  %3d) %s\n" "$local_i" "$p"
+        local_i=$((local_i + 1))
+    done
+    IFS= read -r ans || { echo "==> Przerwano — bez zapisu"; exit 130; }
+    [ -z "$ans" ] && { echo "Nic nie dodano."; exit 0; }
+    added=0
+    for n in $ans; do
+        p="${cands[$((n - 1))]:-}"
+        if [ -z "$p" ]; then echo "[!] Nieprawidłowy numer: $n"; continue; fi
+        NAMES+=("$p"); ON+=(1)
+        added=$((added + 1))
+    done
+    if [ "$added" -gt 0 ]; then write_file; else echo "Nic nie dodano."; fi
+    exit 0
+fi
+
+# --- edytor ----------------------------------------------------------------------------
+MSG=""
+show() {
+    clear
+    echo "Pakiety:  numer = przełącz (można kilka: '3 7')   Enter = zapisz   Ctrl-C = bez zapisu"
+    echo
+    local i=1 name mark
+    for name in "${NAMES[@]}"; do
+        mark=" "; (( ON[i-1] )) && mark="x"
+        printf "  [%s] %2d) %s\n" "$mark" "$i" "$name"
+        i=$((i + 1))
+    done
+    local n=0
+    for v in "${ON[@]}"; do n=$((n + v)); done
+    echo
+    echo "Zaznaczonych: $n / ${#NAMES[@]}"
+    [ -n "$MSG" ] && { echo; echo "$MSG"; MSG=""; }
+    return 0
+}
+
+while true; do
+    show
+    IFS= read -r ans || { echo "==> Przerwano — bez zapisu"; exit 130; }
+    [ -z "$ans" ] && break                          # Enter = zapis
+    for n in $ans; do
+        if [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#NAMES[@]} )); then
+            if (( ON[n-1] )); then ON[n-1]=0; else ON[n-1]=1; fi
+        else
+            MSG="[!] Nieprawidłowy numer: $n"
+        fi
+    done
+done
+
+write_file

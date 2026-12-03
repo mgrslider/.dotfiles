@@ -1,0 +1,45 @@
+#!/bin/bash
+# Tymczasowo otwiera/zamyka logowanie SSH hasłem (dodanie klucza klienta).
+#   ssh-key-unlock on        – włącza hasło (drop-in 00-... bije hardening 50-...)
+#   ssh-key-unlock off       – zdejmuje unlock (znowu tylko klucze)
+#   ssh-key-unlock [status]  – pokazuje aktualny stan
+# UWAGA: sshd bierze PIERWSZĄ wartość parametru, więc unlock nazywa się
+# 00-dotfiles-unlock.conf (sortuje przed 50-dotfiles-hardening.conf).
+set -euo pipefail
+
+UNLOCK=/etc/ssh/sshd_config.d/00-dotfiles-unlock.conf
+SUDO=""
+[ "$(id -u)" -eq 0 ] || SUDO=sudo
+
+case "${1:-status}" in
+  on)
+    $SUDO tee "$UNLOCK" >/dev/null <<'EOF'
+# Tymczasowy unlock logowania hasłem (ssh-key-unlock on).
+# Po dodaniu klucza klienta zamknij: ssh-key-unlock off
+PasswordAuthentication yes
+KbdInteractiveAuthentication yes
+EOF
+    $SUDO sshd -t
+    $SUDO systemctl restart sshd
+    echo "OK: hasło tymczasowo włączone. Z klienta w LAN:"
+    echo "  ssh-copy-id $(id -un)@$(hostname -I | tr ' ' '\n' | grep '^192\.168\.100\.' | head -1)"
+    echo "Po dodaniu klucza zamknij: ssh-key-unlock off"
+    ;;
+  off)
+    $SUDO rm -f "$UNLOCK"
+    $SUDO sshd -t
+    $SUDO systemctl restart sshd
+    echo "OK: unlock zdjęty — logowanie tylko kluczem (hardening aktywny)."
+    ;;
+  status)
+    if [ -f "$UNLOCK" ]; then
+      echo "UNLOCK AKTYWNY (od: $(date -r "$UNLOCK" '+%Y-%m-%d %H:%M')) — zamknij: ssh-key-unlock off"
+    else
+      echo "Hardening aktywny — logowanie tylko kluczem."
+    fi
+    ;;
+  *)
+    echo "Użycie: ssh-key-unlock [on|off|status]" >&2
+    exit 2
+    ;;
+esac

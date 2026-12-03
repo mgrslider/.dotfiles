@@ -23,6 +23,8 @@ starship
 bash-completion
 NetworkManager
 openvpn
+openssh-server
+nftables
 nemo
 @development-tools
 android-tools

@@ -38,6 +38,26 @@ vim.keymap.set("n", "<leader>fj", ":%!jq .<CR>", { desc = "Formatuj bufor (jq)" 
 vim.keymap.set("n", "<leader>q", vim.diagnostic.setloclist, { desc = "Diagnostyka (quickfix)" })
 vim.keymap.set("x", "<leader>p", '"_dP', { desc = "Wklej bez nadpisywania rejestru" })
 
+-- Podwójny Esc zamyka Neovim, gdy jedynym „prawdziwym” buforem (plik lub oil) jest
+-- niezmieniony bieżący bufor; terminale/fzf z działającymi procesami blokują wyjście
+vim.keymap.set("n", "<Esc><Esc>", function()
+    local real = {}
+    for _, b in ipairs(vim.fn.getbufinfo()) do
+        if b.loaded then
+            local bt = vim.bo[b.bufnr].buftype
+            if bt == "terminal" or bt == "prompt" then return end
+            if vim.bo[b.bufnr].modified then return end
+            -- oil trzyma swój bufor jako unlisted, więc liczymy też po filetype
+            if b.listed or vim.bo[b.bufnr].filetype == "oil" then
+                table.insert(real, b)
+            end
+        end
+    end
+    if #real ~= 1 then return end
+    if real[1].bufnr ~= vim.api.nvim_get_current_buf() then return end
+    vim.cmd("quit")
+end, { silent = true, desc = "Zamknij nvim (jeden czysty bufor)" })
+
 -- Wbudowany terminal w dolnym podziale
 local term_buf = nil
 local prev_win = nil

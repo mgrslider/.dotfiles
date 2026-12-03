@@ -113,19 +113,35 @@ sec_thunderbird() {
     copy_item ~/.thunderbird "$BACKUP_DIR/thunderbird" "thunderbird"
 }
 
-# Firefox — profil (hasła logins.json+key4.db, zakładki, rozszerzenia).
-# Firefox od 147+ trzyma profil w układzie XDG (~/.config/mozilla); NIGDY nie
-# stowujemy go do repo (publiczne!) — tylko zaszyfrowany eksport.
+# Firefox — CAŁY profil, przenośny 1:1 na inną maszynę: logowania
+# (logins.json+key4.db), zakładki, rozszerzenia i otwarte karty
+# (sessionstore-backups). Firefox 147+ trzyma profil w układzie XDG
+# (~/.config/mozilla), starsze wersje w ~/.mozilla — kopiujemy oba, jeśli są.
+# NIGDY nie stowujemy ich do repo (publiczne!) — tylko zaszyfrowany eksport.
 sec_firefox() {
     if pgrep -x firefox >/dev/null 2>&1 || pgrep -x firefox-esr >/dev/null 2>&1; then
-        echo "[!] Firefox jest uruchomiony — zamknij go przed eksportem (Ctrl+C, powtórz)"
+        echo "[!] Firefox jest uruchomiony — eksport z działającego Firefoksa może mieć niespójne dane (hasła/karty)"
+        if $YES_ALL; then
+            echo "    tryb --yes: przerywam. Zamknij Firefoksa i uruchom ponownie."
+            exit 1
+        fi
+        read -rp "    Kontynuować mimo to? [t/N]: " a; a="${a:-n}"
+        [[ "$a" == [Tt]* ]] || { echo "Przerwano. Zamknij Firefoksa i uruchom eksport ponownie."; exit 1; }
     fi
     ff_any=false
     if [ -d ~/.config/mozilla ]; then
         copy_item ~/.config/mozilla "$BACKUP_DIR/firefox-xdg" "firefox (~/.config/mozilla)"
+        rm -f "$BACKUP_DIR"/firefox-xdg/firefox/*/lock \
+              "$BACKUP_DIR"/firefox-xdg/firefox/*/.parentlock 2>/dev/null
         ff_any=true
     fi
-    $ff_any || echo "  -> firefox: pomijam (brak profilu ~/.config/mozilla)"
+    if [ -d ~/.mozilla ]; then
+        copy_item ~/.mozilla "$BACKUP_DIR/firefox-legacy" "firefox (~/.mozilla)"
+        rm -f "$BACKUP_DIR"/firefox-legacy/firefox/*/lock \
+              "$BACKUP_DIR"/firefox-legacy/firefox/*/.parentlock 2>/dev/null
+        ff_any=true
+    fi
+    $ff_any || echo "  -> firefox: pomijam (brak profilu ~/.config/mozilla ani ~/.mozilla)"
 }
 
 # --- wybór sekcji -------------------------------------------------------------------

@@ -101,11 +101,39 @@ sec_thunderbird() {
     fi
 }
 
-# Firefox — hasła, zakładki i rozszerzenia siedzą w profilu, więc po przywróceniu
-# nie trzeba nic konfigurować ani logować się ponownie.
+# Firefox — CAŁY profil (logowania, zakładki, rozszerzenia, otwarte karty) wraca
+# takim, jakim był na starej maszynie: nic nie trzeba konfigurować ani logować.
 # Profil NIGDY nie idzie do stow/repo — tylko przez ten szyfrowany import.
+# UWAGA: Firefox wybiera profil po hashu ŚCIEŻKI instalacji (installs.ini i
+# sekcje [Install...] w profiles.ini). Hash na nowej maszynie jest inny, więc
+# bez naprawy poniżej Firefox otworzyłby świeży, PUSTY profil zamiast
+# przywróconego — ff_fix_default_profile przepina profil domyślny pod tę maszynę.
+ff_fix_default_profile() {
+    local dir=$1 ini="$1/profiles.ini" def tmp
+    [ -f "$ini" ] || return 0
+    # profil domyślny wg starej instalacji: installs.ini albo [Install...] w profiles.ini
+    def=$(awk -F= '/^\[/{take=1; next} take&&/^Default=/{d=$2} END{print d}' \
+        "$dir/installs.ini" 2>/dev/null)
+    [ -z "$def" ] && def=$(awk -F= '/^\[Install/{take=1; next} /^\[/{take=0} take&&/^Default=/{d=$2} END{print d}' "$ini")
+    [ -z "$def" ] && return 0
+    rm -f "$dir/installs.ini"
+    tmp="$ini.tmp"
+    # usuń sekcje [Install...] (hash innej maszyny) i stare wpisy Default,
+    # a właściwemu profilowi (Path=$def) wpisz Default=1
+    awk -F= -v def="$def" '
+        /^\[Install/      {skip=1; next}
+        /^\[/             {skip=0}
+        skip              {next}
+        /^Default[ \t]*=/ {next}
+        {print}
+        /^\[Profile[0-9]+\]/ {sec=$0}
+        sec!="" && /^Path[ \t]*=/ && ($2==def) {print "Default=1"}
+    ' "$ini" > "$tmp" && mv "$tmp" "$ini"
+    echo "  -> firefox: profil domyślny ustawiono na '$def' (dopasowany do tej maszyny)"
+}
+
 sec_firefox() {
-    if ! [ -d "$RESTORE_DIR/firefox-xdg" ]; then
+    if ! [ -d "$RESTORE_DIR/firefox-xdg" ] && ! [ -d "$RESTORE_DIR/firefox-legacy" ]; then
         echo "  -> firefox: pomijam (brak w archiwum)"
         return 0
     fi
@@ -113,7 +141,17 @@ sec_firefox() {
         echo "BŁĄD: Firefox jest uruchomiony — zamknij go i uruchom import ponownie"
         exit 1
     fi
-    copy_item "$RESTORE_DIR/firefox-xdg" ~/.config/mozilla "firefox (~/.config/mozilla)"
+    if [ -d "$RESTORE_DIR/firefox-xdg" ]; then
+        # całość zamiast scalania — nadpisujemy lokalne dane profilem z archiwum
+        [ -d ~/.config/mozilla ] && rm -rf ~/.config/mozilla
+        copy_item "$RESTORE_DIR/firefox-xdg" ~/.config/mozilla "firefox (~/.config/mozilla)"
+    fi
+    if [ -d "$RESTORE_DIR/firefox-legacy" ]; then
+        [ -d ~/.mozilla ] && rm -rf ~/.mozilla
+        copy_item "$RESTORE_DIR/firefox-legacy" ~/.mozilla "firefox (~/.mozilla)"
+    fi
+    ff_fix_default_profile ~/.config/mozilla/firefox
+    ff_fix_default_profile ~/.mozilla/firefox
 }
 
 sec_hosts()    { [ -f "$RESTORE_DIR/hosts" ]    && sudo cp "$RESTORE_DIR/hosts"    /etc/hosts; }

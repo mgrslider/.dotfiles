@@ -38,14 +38,30 @@ step_packages() {
     fi
     log "[1/3] Instalacja pakietów (arch)"
     sudo pacman -Sy --noconfirm
-    local p
+    local p failed=()
     while read -r p; do
-        if ! pacman -Si "$p" &>/dev/null; then
+        # zależność już spełniona (zainstalowana albo przez Provides, np.
+        # ttf-jetbrains-mono-nerd = spełnione przez omarchy'owy -basic) → pomiń
+        if pacman -T "$p" &>/dev/null; then
+            log "pomijam '$p' — już zainstalowane (lub spełnione przez Provides)"
+            continue
+        fi
+        # pakiety ORAZ grupy (base-devel jest grupą — pacman -Si na niej zawodzi)
+        if ! pacman -Si "$p" &>/dev/null && ! pacman -Sg "$p" &>/dev/null; then
             warn "pomijam '$p' — brak w repozytoriach"
             continue
         fi
-        sudo pacman -S --needed --noconfirm "$p"
+        # błąd pojedynczego pakietu (np. konflikt z pakietem systemowym na
+        # Omarchy) nie zabija skryptu — raportujemy na końcu i idziemy dalej
+        if ! sudo pacman -S --needed --noconfirm "$p"; then
+            warn "nie udało się zainstalować '$p' — doinstaluj ręcznie po rozwiązaniu konfliktu (pacman -S '$p')"
+            failed+=("$p")
+        fi
     done < <(grep -vE '^[[:space:]]*(#|$)' "$PKG_FILE")
+    if [ ${#failed[@]} -gt 0 ]; then
+        warn "Nie zainstalowano (${#failed[@]}): ${failed[*]}"
+        warn "Reszta poszła — stow i tweaki idą dalej."
+    fi
     log "Gotowe: pakiety"
 }
 

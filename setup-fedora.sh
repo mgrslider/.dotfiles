@@ -38,19 +38,30 @@ step_packages() {
     fi
     log "[1/3] Instalacja pakietów (fedora)"
     sudo dnf makecache -q || true
-    local p
+    local p failed=()
     while read -r p; do
         # grupy dnf (zaczynają się od '@', np. @development-tools)
         if [[ "$p" == @* ]]; then
-            sudo dnf group install -y "${p#@}"
+            # błąd pojedynczej pozycji nie zabija skryptu — raport na końcu
+            if ! sudo dnf group install -y "${p#@}"; then
+                warn "nie udało się zainstalować '$p'"
+                failed+=("$p")
+            fi
             continue
         fi
         if ! dnf -q list available "$p" &>/dev/null; then
             warn "pomijam '$p' — brak w repozytoriach"
             continue
         fi
-        sudo dnf install -y "$p"
+        if ! sudo dnf install -y "$p"; then
+            warn "nie udało się zainstalować '$p' — doinstaluj ręcznie po rozwiązaniu konfliktu (dnf install '$p')"
+            failed+=("$p")
+        fi
     done < <(grep -vE '^[[:space:]]*(#|$)' "$PKG_FILE")
+    if [ ${#failed[@]} -gt 0 ]; then
+        warn "Nie zainstalowano (${#failed[@]}): ${failed[*]}"
+        warn "Reszta poszła — stow i tweaki idą dalej."
+    fi
     log "Gotowe: pakiety"
 }
 

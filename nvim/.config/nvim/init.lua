@@ -90,7 +90,10 @@ do
     local fzf = require("fzf-lua")
     vim.keymap.set("n", "<Leader>ff", function() fzf.files({ cwd = vim.fn.expand("%:p:h") }) end,
         { desc = "FZF: Znajdź pliki (folder aktualnego bufora)" })
-    vim.keymap.set("n", "<Leader>fs", fzf.live_grep, { desc = "FZF: Szukaj tekstu (grep)" })
+    -- rg domyślnie pomija pliki ukryte --hidden to włącza (--glob '!.git/' wyklucza repo gita), a .gitignore nadal jest respektowany
+    local rg_opts = "--column --line-number --no-heading --color=always --smart-case --hidden --glob '!.git/'"
+    vim.keymap.set("n", "<Leader>fs", function() fzf.live_grep({ rg_opts = rg_opts }) end,
+        { desc = "FZF: Szukaj tekstu (ripgrep)" })
 end
 
 -- oil: eksplorator plików (domyślny dla `nvim .`)

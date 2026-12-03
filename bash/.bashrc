@@ -100,4 +100,5 @@ fi
 # <<< tmux-manager <
 
 eval "$(starship init bash)"
-. "$HOME/.cargo/env"
+# cargo (opcjonalne — plik generowany przez rustup, może nie istnieć)
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"

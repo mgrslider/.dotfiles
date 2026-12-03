@@ -1,4 +1,0 @@
-# Rozmiar tekstu i ikon top bara: domyślnie 12, o 2 punkty większe = 14.
-# Tylko omarchy shell (bar i panele) — GTK i terminale bez zmian.
-[font]
-base-size = 14

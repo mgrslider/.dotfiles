@@ -112,10 +112,17 @@ ff_fix_default_profile() {
     local dir=$1 ini="$1/profiles.ini" def tmp
     [ -f "$ini" ] || return 0
     # profil domyślny wg starej instalacji: installs.ini albo [Install...] w profiles.ini
-    def=$(awk -F= '/^\[/{take=1; next} take&&/^Default=/{d=$2} END{print d}' \
-        "$dir/installs.ini" 2>/dev/null)
-    [ -z "$def" ] && def=$(awk -F= '/^\[Install/{take=1; next} /^\[/{take=0} take&&/^Default=/{d=$2} END{print d}' "$ini")
-    [ -z "$def" ] && return 0
+    # (warunki przez if — [ ... ] && ... pod set -e potrafi zabić skrypt)
+    def=""
+    if [ -f "$dir/installs.ini" ]; then
+        def=$(awk -F= '/^\[/{take=1; next} take&&/^Default=/{d=$2} END{print d}' "$dir/installs.ini")
+    fi
+    if [ -z "$def" ]; then
+        def=$(awk -F= '/^\[Install/{take=1; next} /^\[/{take=0} take&&/^Default=/{d=$2} END{print d}' "$ini")
+    fi
+    if [ -z "$def" ]; then
+        return 0
+    fi
     rm -f "$dir/installs.ini"
     tmp="$ini.tmp"
     # usuń sekcje [Install...] (hash innej maszyny) i stare wpisy Default,
@@ -154,8 +161,23 @@ sec_firefox() {
     ff_fix_default_profile ~/.mozilla/firefox
 }
 
-sec_hosts()    { [ -f "$RESTORE_DIR/hosts" ]    && sudo cp "$RESTORE_DIR/hosts"    /etc/hosts; }
-sec_crypttab() { [ -f "$RESTORE_DIR/crypttab" ] && sudo cp "$RESTORE_DIR/crypttab" /etc/crypttab; }
+# UWAGA: set -e — funkcja MUSI zwrócić 0, gdy elementu nie ma w archiwum
+# (jednolinijkowiec [...] && ... kończyłby skrypt; crypttab/hosts są warunkowe).
+sec_hosts() {
+    if [ -f "$RESTORE_DIR/hosts" ]; then
+        sudo cp "$RESTORE_DIR/hosts" /etc/hosts
+    else
+        echo "  -> hosts: pomijam (brak w archiwum)"
+    fi
+}
+
+sec_crypttab() {
+    if [ -s "$RESTORE_DIR/crypttab" ]; then
+        sudo cp "$RESTORE_DIR/crypttab" /etc/crypttab
+    else
+        echo "  -> crypttab: pomijam (brak w archiwum)"
+    fi
+}
 
 sec_fstab() {
     if [ -f "$RESTORE_DIR/fstab_snippet" ]; then

@@ -32,7 +32,7 @@ exec --no-startup-id xss-lock --transfer-sleep-lock -- i3lock --nofork
 exec --no-startup-id nm-applet
 
 exec --no-startup-id setxkbmap pl
-exec_always --no-startup-id setxkbmap -option caps:escape
+exec_always --no-startup-id setxkbmap -option caps:swapescape
 # This is needed for programs with sudo prompt
 exec --no-startup-id lxpolkit
 # dark theme for gnome apps

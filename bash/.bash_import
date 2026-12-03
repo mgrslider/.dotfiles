@@ -10,4 +10,10 @@ export DIARY_PATH=/work/notes/my-diary
 export DIARY_INTERVAL=10
 export TERMINAL=ghostty
 
+# OpenCode: nawigacja focusem między panelem sesji a terminalem po h/l jak w vim
+# (terminal dokuje się po prawej: h = sesja, l = terminal). Idzie przez zmienną
+# środowiskową, bo OpenCode sam nadpisuje ~/.config/opencode/cli.json i gubiłby
+# wpisy keybinds przy każdej zmianie ustawień z TUI. Leader zostaje ctrl+x.
+export OPENCODE_CLI_CONFIG_CONTENT='{"keybinds":{"leader":"ctrl+x","pane.focus.left":"<leader>h","pane.focus.right":"<leader>l"}}'
+
 export PATH=$PATH:~/.local/bin:$ANDROID_HOME/platform-tools:$KOTLIN_HOME/bin:$ANDROID_HOME/build-tools:/opt/cuda/bin:$PATH

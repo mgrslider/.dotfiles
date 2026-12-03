@@ -68,10 +68,14 @@ sec_git_credentials() {
 
 sec_ssh() {
     if [ -d "$RESTORE_DIR/ssh" ]; then
-        cp -r "$RESTORE_DIR/ssh" ~/.ssh
+        # scal do istniejącego ~/.ssh — cp -r bez /. przy istniejącym katalogu
+        # robiłby zagnieżdżony ~/.ssh/ssh
+        mkdir -p ~/.ssh
+        cp -r "$RESTORE_DIR/ssh/." ~/.ssh/
         chmod 700 ~/.ssh
-        chmod 600 ~/.ssh/* 2>/dev/null || true
-        chmod 644 ~/.ssh/*.pub 2>/dev/null || true
+        # rekurencyjnie (podkatalogi też), a pliki .pub wracają do 644
+        chmod -R u+rwX,go-rwx ~/.ssh
+        find ~/.ssh -name '*.pub' -exec chmod 644 {} +
     else
         echo "  -> ssh: pomijam (brak w archiwum)"
     fi
@@ -94,8 +98,11 @@ sec_openvpn() {
 }
 
 sec_thunderbird() {
-    if [ -d "$RESTORE_DIR/thunderbird" ]; then
-        copy_item "$RESTORE_DIR/thunderbird" ~/.thunderbird "thunderbird"
+    local src="$RESTORE_DIR/thunderbird"
+    if [ -d "$src" ]; then
+        # stare archiwa trzymały katalog w środku (thunderbird/thunderbird)
+        [ -d "$src/thunderbird" ] && src="$src/thunderbird"
+        copy_item "$src" ~/.thunderbird "thunderbird"
     else
         echo "  -> thunderbird: pomijam (brak w archiwum)"
     fi
@@ -149,13 +156,18 @@ sec_firefox() {
         exit 1
     fi
     if [ -d "$RESTORE_DIR/firefox-xdg" ]; then
+        # stare archiwa trzymały katalog w środku (firefox-xdg/mozilla)
+        local xdg="$RESTORE_DIR/firefox-xdg"
+        [ -d "$xdg/mozilla" ] && xdg="$xdg/mozilla"
         # całość zamiast scalania — nadpisujemy lokalne dane profilem z archiwum
         [ -d ~/.config/mozilla ] && rm -rf ~/.config/mozilla
-        copy_item "$RESTORE_DIR/firefox-xdg" ~/.config/mozilla "firefox (~/.config/mozilla)"
+        copy_item "$xdg" ~/.config/mozilla "firefox (~/.config/mozilla)"
     fi
     if [ -d "$RESTORE_DIR/firefox-legacy" ]; then
+        local leg="$RESTORE_DIR/firefox-legacy"
+        [ -d "$leg/mozilla" ] && leg="$leg/mozilla"
         [ -d ~/.mozilla ] && rm -rf ~/.mozilla
-        copy_item "$RESTORE_DIR/firefox-legacy" ~/.mozilla "firefox (~/.mozilla)"
+        copy_item "$leg" ~/.mozilla "firefox (~/.mozilla)"
     fi
     ff_fix_default_profile ~/.config/mozilla/firefox
     ff_fix_default_profile ~/.mozilla/firefox

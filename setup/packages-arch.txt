@@ -23,7 +23,7 @@ starship
 bash-completion
 networkmanager
 openvpn
-nautilus
+nemo
 base-devel
 android-tools
 ghostty

@@ -25,13 +25,16 @@ if ! command -v pv >/dev/null || ! command -v gpg >/dev/null || ! command -v tar
     fi
 fi
 
-copy_item() {
+copy_contents() {
+    # kopiuje ZAWARTOŚĆ katalogu src do dst — tak czyta import (stary copy_item
+    # zachowywał nazwę katalogu i robił podwójne zagnieżdżenie, np.
+    # ~/.config/mozilla/mozilla/firefox)
     local src=$1 dst=$2 label=$3
-    [ -e "$src" ] || { echo "  -> $label: pomijam (brak $src)"; return 0; }
+    [ -d "$src" ] || { echo "  -> $label: pomijam (brak $src)"; return 0; }
     local size=$(du -sb "$src" 2>/dev/null | cut -f1)
     echo "  -> $label ($(du -sh "$src" | cut -f1))"
     mkdir -p "$dst"
-    tar -C "$(dirname "$src")" -cf - "$(basename "$src")" \
+    tar -C "$src" -cf - . \
         | pv -s "$size" \
         | tar -C "$dst" -xf -
 }
@@ -110,7 +113,7 @@ sec_luks_keys() {
 }
 
 sec_thunderbird() {
-    copy_item ~/.thunderbird "$BACKUP_DIR/thunderbird" "thunderbird"
+    copy_contents ~/.thunderbird "$BACKUP_DIR/thunderbird" "thunderbird"
 }
 
 # Firefox — CAŁY profil, przenośny 1:1 na inną maszynę: logowania
@@ -130,13 +133,13 @@ sec_firefox() {
     fi
     ff_any=false
     if [ -d ~/.config/mozilla ]; then
-        copy_item ~/.config/mozilla "$BACKUP_DIR/firefox-xdg" "firefox (~/.config/mozilla)"
+        copy_contents ~/.config/mozilla "$BACKUP_DIR/firefox-xdg" "firefox (~/.config/mozilla)"
         rm -f "$BACKUP_DIR"/firefox-xdg/firefox/*/lock \
               "$BACKUP_DIR"/firefox-xdg/firefox/*/.parentlock 2>/dev/null
         ff_any=true
     fi
     if [ -d ~/.mozilla ]; then
-        copy_item ~/.mozilla "$BACKUP_DIR/firefox-legacy" "firefox (~/.mozilla)"
+        copy_contents ~/.mozilla "$BACKUP_DIR/firefox-legacy" "firefox (~/.mozilla)"
         rm -f "$BACKUP_DIR"/firefox-legacy/firefox/*/lock \
               "$BACKUP_DIR"/firefox-legacy/firefox/*/.parentlock 2>/dev/null
         ff_any=true

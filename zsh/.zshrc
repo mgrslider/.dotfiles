@@ -47,25 +47,70 @@ update-source() {
 }
 
 extract() {
-    for archive in "$@"; do
-        if [ -f "$archive" ]; then
-            case $archive in
-                *.tar.bz2) tar xvjf "$archive" ;;
-                *.tar.gz)  tar xvzf "$archive" ;;
-                *.bz2)     bunzip2 "$archive" ;;
-                *.rar)     rar x "$archive" ;;
-                *.gz)      gunzip "$archive" ;;
-                *.tar)     tar xvf "$archive" ;;
-                *.tbz2)    tar xvjf "$archive" ;;
-                *.tgz)     tar xvzf "$archive" ;;
-                *.zip)     unzip "$archive" ;;
-                *.Z)       uncompress "$archive" ;;
-                *.7z)      7z x "$archive" ;;
-                *) echo "nie wiem jak rozpakować '$archive'..." ;;
-            esac
-        else
+    local here=0 tool dir dest base
+    local -a archives
+    local arg archive
+
+    for arg in "$@"; do
+        case $arg in
+            -h|--help)
+                cat <<'EOF'
+extract - rozpakowuje archiwa do folderu o nazwie archiwum (bez rozszerzenia)
+
+użycie: extract [opcje] <plik-archiwum>...
+
+opcje:
+    --here       rozpakuj bezpośrednio do bieżącego katalogu (bez tworzenia folderu)
+    -h, --help   pokaż tę pomoc
+
+obsługiwane formaty: tar.gz, tar.bz2, tar, tgz, tbz2, zip, rar, 7z, gz, bz2, Z
+EOF
+                return 0 ;;
+            --here) here=1 ;;
+            -*)
+                echo "nieznana opcja '$arg' (patrz: extract --help)"
+                return 1 ;;
+            *) archives+=("$arg") ;;
+        esac
+    done
+
+    for archive in "${archives[@]}"; do
+        if [ ! -f "$archive" ]; then
             echo "'$archive' nie jest prawidłowym plikiem!"
+            continue
         fi
+
+        case $archive in
+            *.tar.gz|*.tgz)   tool=tar; dir=${archive%.tar.gz}; dir=${dir%.tgz} ;;
+            *.tar.bz2|*.tbz2) tool=tar; dir=${archive%.tar.bz2}; dir=${dir%.tbz2} ;;
+            *.tar)            tool=tar; dir=${archive%.tar} ;;
+            *.zip)            tool=zip; dir=${archive%.*} ;;
+            *.rar)            tool=rar; dir=${archive%.*} ;;
+            *.7z)             tool=7z;  dir=${archive%.*} ;;
+            *.gz)             tool=gz;  dir=${archive%.gz} ;;
+            *.bz2)            tool=bz2; dir=${archive%.bz2} ;;
+            *.Z)              tool=Z;   dir=${archive%.Z} ;;
+            *)
+                echo "nie wiem jak rozpakować '$archive'..."
+                continue ;;
+        esac
+
+        if [ "$here" -eq 0 ]; then
+            mkdir -p -- "$dir" || continue
+            dest="$dir"
+        else
+            dest="."
+        fi
+
+        case $tool in
+            tar) tar xvf "$archive" -C "$dest" ;;
+            zip) unzip "$archive" -d "$dest" ;;
+            rar) rar x "$archive" "$dest/" ;;
+            7z)  7z x -o"$dest" "$archive" ;;
+            gz)  gunzip -c "$archive" > "$dest/${dir##*/}" ;;
+            bz2) bunzip2 -c "$archive" > "$dest/${dir##*/}" ;;
+            Z)   uncompress -c "$archive" > "$dest/${dir##*/}" ;;
+        esac
     done
 }
 
